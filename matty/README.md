@@ -9,7 +9,7 @@ Inputs:
 
 | Input | Meaning |
 | --- | --- |
-| `odometry` | `platform.odometry`: `[status_bits, speed_mm_s, joint_cdeg, [four cumulative uint16 wheel distances in mm]]` |
+| `odometry` | `platform.odometry` bundle with `status` bits, `speed` in mm/s, `joint_angle` as `[centidegrees]` and `wheel_distances` as four cumulative uint16 millimetre readings |
 | `rotation` | `platform.rotation`: ESP32 yaw/pitch/roll in OSGAR centidegrees |
 | `orientation_list` | `oak.orientation_list`: batches of `[device_seconds, accuracy, x, y, z, w]` |
 
@@ -17,10 +17,12 @@ The bundled odometry requires the OSGAR `feature/matty-encoders` driver change.
 Historical logs can instead be decoded with `dh2.pose_replay`. There is no
 dependency lockfile update to an unmerged OSGAR branch.
 
-Outputs use OSGAR `[xyz, quaternion_xyzw]`:
+Each estimate publishes one `pose` bundle. Individual streams remain available.
+The three spatial poses use OSGAR `[xyz, quaternion_xyzw]`.
 
 | Output | Reference |
 | --- | --- |
+| `data_time_us` | Odometry input time in integer microseconds since log start. IMU buffering can delay publication. |
 | `pose3d` | Central joint position, front-section attitude |
 | `rear_pose3d` | Same joint position, rear-section attitude |
 | `housing_pose3d` | Nominal camera housing reference, front-section attitude |

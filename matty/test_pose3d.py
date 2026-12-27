@@ -129,18 +129,23 @@ class SchedulingTest(unittest.TestCase):
         node = MattyPose3D(config(), bus)
         node.time = timedelta(seconds=1)
         node.on_rotation([0, 0, 0])
-        node.on_odometry([128, 0, 0, [0] * 4])
-        self.assertFalse(bus.publish.called)
+        node.on_odometry(dict(status=128, speed=0, joint_angle=[1200], wheel_distances=[0] * 4))
+        bus.publish_bundle.assert_not_called()
         # A configured offset can align individual acquisition times to host.
         node.imu_offset = 0
         node.time = timedelta(seconds=1.1)
         node.on_orientation_list([[.95, 0, 0, 0, 0, 1], [1.05, 0, 0, 0, 0, 1]])
-        quality = bus.publish.call_args_list[-1].args[1]
+        bus.publish_bundle.assert_called_once()
+        name, result = bus.publish_bundle.call_args.args
+        self.assertEqual(name, 'pose')
+        self.assertEqual(result['data_time_us'], 1000000)
+        quality = result['pose_quality']
+        self.assertEqual(quality['joint_angle_cdeg'], 1200)
         self.assertEqual(quality['data_time_s'], 1)
         self.assertEqual(quality['publish_time_s'], 1.1)
         self.assertFalse(quality['usable_for_driving'])
-        self.assertEqual(set(c.args[0] for c in bus.publish.call_args_list),
-                         {'pose3d', 'rear_pose3d', 'housing_pose3d', 'pose_quality'})
+        self.assertEqual(set(result),
+                         {'pose3d', 'rear_pose3d', 'housing_pose3d', 'pose_quality', 'data_time_us'})
 
     def test_batch_clock_preserves_individual_offsets(self):
         node = MattyPose3D(config(), MagicMock())

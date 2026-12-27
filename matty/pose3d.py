@@ -152,6 +152,9 @@ class Attitudes:
         return unit_quaternion(quat.slerp(q0, q1, (timestamp - t0) / (t1 - t0)))
 
 
+POSE_MEMBERS = ('pose3d', 'rear_pose3d', 'housing_pose3d', 'pose_quality', 'data_time_us')
+
+
 class MattyPose3D(Node):
     """Passive node; outputs never include motion commands.
 
@@ -161,7 +164,7 @@ class MattyPose3D(Node):
 
     def __init__(self, config, bus):
         super().__init__(config, bus)
-        bus.register('pose3d', 'rear_pose3d', 'housing_pose3d', 'pose_quality')
+        bus.register(*POSE_MEMBERS, bundles={'pose': POSE_MEMBERS})
         self.model = PoseEstimator(config)
         self.front_from_fused = unit_quaternion(config['front_from_fused'])
         self.rear_from_esp = unit_quaternion(config['rear_from_esp'])
@@ -197,6 +200,10 @@ class MattyPose3D(Node):
         self.drain()
 
     def on_odometry(self, data):
+        if isinstance(data, dict):
+            joint, = data['joint_angle']
+            data = [data['status'], data['speed'], joint, data['wheel_distances']]
+        # Older derived logs used a positional odometry message.
         if len(data) != 4 or len(data[3]) != 4:
             raise ValueError('odometry must be [status, speed_mm_s, joint_cdeg, [four uint16 distances]]')
         if any(not isinstance(v, int) or not 0 <= v <= 65535 for v in data[3]):
@@ -230,5 +237,5 @@ class MattyPose3D(Node):
                 geometry_id=self.geometry_id, geometry_verified=self.geometry_verified,
                 skipped_inputs=self.skipped,
                 usable_for_driving=False)  # Shadow implementation, not validated motion protection.
-            for name, value in outputs.items():
-                self.publish(name, value)
+            outputs['data_time_us'] = round(timestamp * 1_000_000)
+            self.publish_bundle('pose', outputs)

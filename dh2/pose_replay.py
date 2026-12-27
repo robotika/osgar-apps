@@ -7,12 +7,14 @@ from datetime import timedelta
 from pathlib import Path
 
 import numpy as np
+from osgar.bundle_replay import BundleReplay, read_header
+from osgar.bus import LogBusHandlerInputsReaderOutputsWriter
 from osgar.lib import quaternion as quat
-from osgar.lib.serialize import deserialize, serialize
+from osgar.lib.serialize import deserialize
 from osgar.logger import LogReader, LogWriter, lookup_stream_names
 
 from dh2.encoder_audit import read_recording
-from matty.pose3d import MattyPose3D
+from matty.pose3d import POSE_MEMBERS, MattyPose3D
 
 RAW_TO_FUSED = np.array([[0, -1, 0], [-1, 0, 0], [0, 0, -1]])
 OPTICAL_TO_BODY = np.array([[0, 0, 1], [-1, 0, 0], [0, -1, 0]])
@@ -36,26 +38,28 @@ def settings_from_calibration(path):
                             'nominal-front-mount-firmware-wheel-order-planar-v1')
 
 
-class ReplayWriter:
-    def __init__(self, writer):
-        self.writer = writer
-        self.outputs = {}
-        self.time = timedelta(0)
-        self.records = []
-
-    def register(self, *names):
-        for name in names:
-            self.outputs[name] = self.writer.register('pose.' + name, dt=timedelta(0))
-
-    def publish(self, channel, data):
-        self.writer.write(self.outputs[channel], serialize(data), dt=self.time)
-        self.records.append((self.time.total_seconds(), channel, data))
-        return self.time
+ODOMETRY = ('status', 'speed', 'joint_angle', 'wheel_distances')
+CHANNELS = ('rotation', 'odometry', 'orientation_list')
 
 
-def build_pose_log(path, calibration, output, config_override=None):
-    settings = settings_from_calibration(calibration)
-    settings.update(config_override or {})
+def output_bus(writer, module, members):
+    return LogBusHandlerInputsReaderOutputsWriter([], {}, writer, dict(enumerate(members)), module)
+
+
+def read_events(path):
+    names = lookup_stream_names(str(path))
+    with LogReader(str(path)) as log:
+        manifests = read_header(log)
+    if 'platform.odometry' in manifests:
+        links = [('platform.rotation', 'pose.rotation'), ('platform.odometry', 'pose.odometry'),
+                 ('oak.orientation_list', 'pose.orientation_list')]
+        plan = BundleReplay(names, manifests, 'pose', links, strict=False)
+        with LogReader(str(path)) as log:
+            events = [(t.total_seconds(), 0, plan.inputs[key], value) for t, key, value in plan.events(log)]
+        if not all(any(e[2] == name for e in events) for name in CHANNELS):
+            raise ValueError('Missing recorded odometry, rotation or camera orientation')
+        return 'native_bundle', events
+
     _, decoder, outgoing, _ = read_recording(path)
     if outgoing.resets:
         raise ValueError('Explicit ESP32 reset in recording; split into separately initialized segments')
@@ -65,7 +69,8 @@ def build_pose_log(path, calibration, output, config_override=None):
     for status in decoder.statuses:
         roll, pitch, yaw = status.rpy
         events.append((status.time, 0, 'rotation', [9000 - yaw, -pitch, roll]))
-        events.append((status.time, 1, 'odometry', [status.flags, status.speed, status.joint, status.encoders]))
+        events.append((status.time, 1, 'odometry', dict(status=status.flags, speed=status.speed,
+                                                       joint_angle=[status.joint], wheel_distances=status.encoders)))
     names = lookup_stream_names(str(path))
     if 'oak.orientation_list' not in names:
         raise ValueError('No OAK orientation stream; use an explicitly designed historical mode')
@@ -78,29 +83,42 @@ def build_pose_log(path, calibration, output, config_override=None):
     if not any(channel == 'orientation_list' for _, _, channel, _ in events):
         raise ValueError('No OAK orientation samples in recording')
     events.sort(key=lambda e: (e[0], e[1]))
+    return 'legacy_serial', events
+
+
+def build_pose_log(path, calibration, output, config_override=None):
+    settings = settings_from_calibration(calibration)
+    settings.update(config_override or {})
+    source_mode, events = read_events(path)
     config = dict(version=2, robot=dict(
         modules={'pose': dict(driver='matty.pose3d:MattyPose3D', init=settings)},
-        links=[[f'input.{channel}', f'pose.{channel}'] for channel in ['rotation', 'odometry', 'orientation_list']]))
+        links=[[f'input.{channel}', f'pose.{channel}'] for channel in CHANNELS]))
     output.mkdir(parents=True, exist_ok=True)
     log_path = output / 'pose.log'
     with LogWriter(filename=str(log_path), note='Matty shadow pose offline reproduction', dt=timedelta(0)) as writer:
         writer.write(0, repr(config).encode('ascii'), dt=timedelta(0))
-        inputs = {n: writer.register('input.' + n, dt=timedelta(0))
-                  for n in ['rotation', 'odometry', 'orientation_list']}
-        bus = ReplayWriter(writer)
+        inputs = output_bus(writer, 'input', (*ODOMETRY, 'rotation', 'orientation_list'))
+        inputs.register(*ODOMETRY, 'rotation', 'orientation_list', bundles={'odometry': ODOMETRY})
+        bus = output_bus(writer, 'pose', POSE_MEMBERS)
         node = MattyPose3D(settings, bus)
         for t, _, channel, data in events:
-            timestamp = timedelta(seconds=t)
-            writer.write(inputs[channel], serialize(data), dt=timestamp)
-            bus.time = node.time = timestamp
+            inputs.time = bus.time = node.time = timedelta(seconds=t)
+            if channel == 'odometry':
+                inputs.publish_bundle(channel, data)
+            else:
+                inputs.publish(channel, data)
             getattr(node, 'on_' + channel)(data)
-    qualities = [v for _, n, v in bus.records if n == 'pose_quality']
+    names = lookup_stream_names(str(log_path))
+    ids = {names.index('pose.' + name) + 1: name for name in POSE_MEMBERS}
+    with LogReader(str(log_path), only_stream_id=list(ids)) as log:
+        records = [(t.total_seconds(), ids[sid], deserialize(raw)) for t, sid, raw in log]
+    qualities = [v for _, n, v in records if n == 'pose_quality']
     reasons = {}
     for quality in qualities:
         for reason in quality['reasons']:
             reasons[reason] = reasons.get(reason, 0) + 1
     rms = [v['model_rms_m'] for v in qualities if v['model_rms_m'] is not None]
-    report = dict(source=str(path), calibration=str(calibration), settings=settings,
+    report = dict(source=str(path), source_mode=source_mode, calibration=str(calibration), settings=settings,
                   pose_messages=len(qualities), integrated_intervals=sum(v['integrated'] for v in qualities),
                   skipped_inputs=node.skipped, pending_tail_inputs=len(node.pending), reasons=reasons,
                   joint_final=node.model.position.tolist(),
@@ -115,7 +133,7 @@ def build_pose_log(path, calibration, output, config_override=None):
                                'Housing pose is not a calibrated rectified optical pose',
                                'Lost or rejected intervals create unknown translation, not corrected slip'])
     (output / 'report.json').write_text(json.dumps(report, indent=2, allow_nan=False) + '\n')
-    render(output / 'pose.png', bus.records)
+    render(output / 'pose.png', records)
     return report
 
 

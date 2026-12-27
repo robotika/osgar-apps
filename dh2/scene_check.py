@@ -25,6 +25,11 @@ def read_poses(path):
             if ids[sid] == 'pose3d':
                 latest = value
             elif latest is not None:
+                # Several packets can arrive in one serial read. Keep the final
+                # estimate and its continuity flag at that timestamp.
+                if times and times[-1] == value['data_time_s']:
+                    for series in (times, positions, rotations, continuous):
+                        series.pop()
                 times.append(value['data_time_s'])
                 positions.append(latest[0])
                 rotations.append(unit_quaternion(latest[1]))

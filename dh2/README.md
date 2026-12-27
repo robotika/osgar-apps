@@ -40,6 +40,23 @@ for real encoder/power errors and the incoming-versus-outgoing stream distinctio
 
 ## Offline articulated pose
 
+The locked OSGAR master supports bundles. To record native Matty odometry
+before the driver merges, run the usual DH2 recording command with the
+`feature/matty-encoders` checkout first on `PYTHONPATH` (for example
+`PYTHONPATH=../osgar` from the repository root with sibling checkouts).
+The shared mission config already records the required sensor streams.
+
+`dh2.pose_replay` prefers recorded `platform.odometry` bundles. For older
+recordings it reconstructs the inputs from ESP32 packets and OAK orientation.
+The report identifies the path as `native_bundle` or `legacy_serial`.
+Native input follows driver publication order. The legacy decoder timestamps
+packet completion, while the driver waits for the next serial sync byte.
+Regenerate older derived pose logs from their originals for strict replay
+with the new output schema. Existing scene analysis can read either format.
+
+A consumer can select synchronized fields using the link
+`["pose.pose[housing_pose3d,pose_quality,data_time_us]", "mapping.camera"]`.
+
 The passive `matty.pose3d` node now combines wheel increments with separate
 front/rear attitudes. `python -m dh2.pose_replay LOG [LOG ...] --calibration FILE
 --output DIRECTORY` creates a replayable pose log, plot and report for each input.

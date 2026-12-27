@@ -28,7 +28,7 @@ class Status:
 
 
 class OfflineBus:
-    def register(self, *names):
+    def register(self, *names, bundles=None):
         pass
 
 
