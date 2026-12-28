@@ -13,10 +13,9 @@ Inputs:
 | `rotation` | `platform.rotation`: ESP32 yaw/pitch/roll in OSGAR centidegrees |
 | `orientation_list` | `oak.orientation_list`: batches of `[device_seconds, accuracy, x, y, z, w]` |
 
-The locked OSGAR revision `ab4a2026` supports message bundles and offline
-replay. Its Matty driver does not publish `platform.odometry`. Live use
-requires a driver with that output, such as OSGAR's `feature/matty-encoders`.
-The DH2 configuration does not start this node.
+The locked OSGAR revision `058fe340` includes the Matty driver that publishes
+`platform.odometry` ([OSGAR PR #1094](https://github.com/robotika/osgar/pull/1094)).
+The DH2 configuration does not start the pose node.
 
 Each estimate publishes one `pose` bundle. Individual streams remain available.
 The three spatial poses use OSGAR `[xyz, quaternion_xyzw]`.
