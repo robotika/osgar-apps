@@ -21,6 +21,13 @@ uv run --locked python -m dh2.sensor_check /data/matty/m04-dh2-261102_174346.log
 
 Omit `--require-oak-imu` when inspecting competition recordings without OAK IMU data.
 
+## Matty odometry and pose replay
+
+The [offline tools](doc/pose-replay.md) inspect four wheel counters and
+reconstruct front, rear and camera housing poses from recordings with OAK
+orientation data. The [Matty node](../matty/README.md) runs independently
+of the controller. No driving decisions use these estimates.
+
 ## Interactive recording viewer
 
 From the repository root, open one recording or a sequence in command-line order:
