@@ -1,9 +1,137 @@
 # DH2 scan-and-advance exploration
 
 The event recordings and their replay results are summarized in
-[zviretice.md](zviretice.md). The tested runtime code is preserved for replay.
+[zviretice.md](zviretice.md). `ConeExplore` is the sole controller; the earlier
+`Castle`, `ConeDetector` and `ConeApproach` prototypes have been removed.
+All 15 recordings from 2026-10-31 replay with matching controller outputs.
+
+## Indoor development: first step
+
+Stage 1 is complete. The [stage 2 handoff and detailed plan](../doc/dh2-stage2-plan.md)
+records measured geometry, the proposed joint-centred front/rear frames, and an
+encoder/odometry audit as the first implementation task.
+
+The shared config now records OAK integrated orientation and raw gyro/accelerometer
+samples. Follow the [stage 1 indoor procedure](../doc/dh2-indoor-stage1.md) for
+factory calibration capture, STOP-held data collection, zero-speed articulation
+and an optional short slow movement. It uses parameter overrides on this config.
+The mission controller is unchanged; local-map protection is not enabled yet.
+
+Check a recording with `python -m dh2.sensor_check LOG --output DIRECTORY
+--require-oak-imu` to save timing/validity statistics and sensor plots.
+
+## Offline encoder audit
+
+The first stage-2 implementation compares all four cumulative wheel distances
+with reported speed, articulation, IMU motion and legacy pose. It does not change
+robot behavior or estimate a replacement pose:
+
+```bash
+uv run --locked python -m dh2.encoder_audit \
+  /data/matty/m04-dh2-261102_174346.log \
+  /data/matty/m04-dh2-261102_175940.log \
+  --output /tmp/dh2-encoder-audit
+```
+
+Each recording gets `report.json`, `status.jsonl`, `intervals.csv` and `audit.png`
+in its own output subdirectory. Rejected intervals remain visible; accepted
+totals are not ground-truth distance. See the [audit findings](../doc/dh2-encoder-audit.md)
+for real encoder/power errors and the incoming-versus-outgoing stream distinction.
+
+## Offline articulated pose
+
+The locked OSGAR master supports bundles. To record native Matty odometry
+before the driver merges, run the usual DH2 recording command with the
+`feature/matty-encoders` checkout first on `PYTHONPATH` (for example
+`PYTHONPATH=../osgar` from the repository root with sibling checkouts).
+The shared mission config already records the required sensor streams.
+
+`dh2.pose_replay` prefers recorded `platform.odometry` bundles. For older
+recordings it reconstructs the inputs from ESP32 packets and OAK orientation.
+The report identifies the path as `native_bundle` or `legacy_serial`.
+Native input follows driver publication order. The legacy decoder timestamps
+packet completion, while the driver waits for the next serial sync byte.
+Regenerate older derived pose logs from their originals for strict replay
+with the new output schema. Existing scene analysis can read either format.
+
+A consumer can select synchronized fields using the link
+`["pose.pose[housing_pose3d,pose_quality,data_time_us]", "mapping.camera"]`.
+
+The passive `matty.pose3d` node now combines wheel increments with separate
+front/rear attitudes. `python -m dh2.pose_replay LOG [LOG ...] --calibration FILE
+--output DIRECTORY` creates a replayable pose log, plot and report for each input.
+See the [results and remaining stage-2 checks](../doc/dh2-pose-stage2.md) and
+[node interface](../matty/README.md). It assumes planar joint translation and
+provisional geometry; the controller does not consume it yet.
+
+`python -m dh2.scene_check LOG --pose-log POSE_LOG --intrinsics FX FY CX CY
+--optical-offset X Y Z --output DIRECTORY` compares depth frames against a fixed
+reference using fixed-camera, fixed-joint and articulated motion assumptions.
+See [the procedure and recorded results](../doc/dh2-scene-check.md) for provisional
+projection settings, residual plots and timing sensitivity.
+
+`python -m dh2.patch_check --annotations dh2/config/static-patches-261102.json
+--pose-dir DIRECTORY --output DIRECTORY` isolates selected floor, door and box
+patches. It reports local planarity separately from cross-frame alignment and
+saves annotated depth sheets. See [the static-patch findings](../doc/dh2-static-patches.md)
+for near-obstacle results and the coarse distant-depth quantization.
+
+`python -m dh2.camera_audit LOG [LOG ...] --calibration FILE --output FILE`
+checks recorded clock variation and integer-disparity depth levels. The
+[geometry/timing findings](../doc/dh2-camera-geometry-timing.md) also describe
+`python -m dh2.capture_depth_metadata --output FILE`, a camera-only capture of
+SDK frame intrinsics and paired host/device timestamps for the next robot session.
+The shared config's unused `stereo_mode` key has been removed; the v3 driver
+uses `depth_profile` when explicitly configured.
+
+## Interactive recording viewer
+
+From the repository root, open one recording or a sequence in command-line order:
+
+```bash
+uv run --locked python -m dh2.viewer /data/matty/m04-dh2-261031_104205.log
+uv run --locked python -m dh2.viewer /data/matty/*dh2-261031_*.log
+```
+
+The layout follows the highlight video: raw color on the left, a separate stereo
+depth panel on the right, and recorded controller status below. The side panel
+also shows commanded speed/steering, bumpers, STOP and the last report time.
+This reads recorded outputs; it does not run or change the controller.
+
+- Space: pause/resume; `.`: advance one decoded color frame and pause.
+- Drag the time slider or use A/D (left/right arrows) to seek back/forward 5 s.
+- `+`/`-`: double/halve playback speed (0.125–16x).
+- N/P: next/previous recording; Q/Escape: quit.
+- End of a recording advances to the next; the last recording remains paused.
+  Camera-free STOP runs are skipped with an explanatory message.
+
+Use `--start 49 --pause` to inspect a particular log offset, or `--speed 2` for
+faster playback. These initial settings apply to each recording. Playback can
+be slower than requested if decoding cannot keep up. HEVC keyframes are indexed
+in memory for seeking; no extracted video or persistent cache is required.
+
+Depth uses a fixed 0.3–5 m display scale (override with `--near`/`--far`), with
+black for zero/invalid measurements. The viewer selects the latest depth sample
+recorded at or before the decoded color frame's packet timestamp and displays
+its age. This is approximate host-log synchronization, not camera exposure-time
+synchronization. Depth is left-camera aligned, **not RGB aligned**; the two views
+must not be compared pixel for pixel. Missing optional telemetry is shown as
+unknown, and color keeps its original aspect ratio.
+
+For a headless snapshot (one input log, no GUI required):
+
+```bash
+uv run --locked python -m dh2.viewer \
+  /data/matty/m04-dh2-261031_104205.log \
+  --start 49 --snapshot /tmp/dh2-viewer.png
+```
 
 ## Offline local-map preparation
+
+The [local obstacle-memory MVP design](../doc/dh2-local-map-mvp.md) targets the
+low step and repeated contacts at the end of event run `101546`. It describes a
+rolling obstacle map, reusable Matty pose3d provider, future camera IMU inputs and
+periodic reproducible map snapshots. The runtime controller is not changed.
 
 `python -m dh2.mapping` builds an offline surface-map preview from `oak.depth`,
 `platform.pose2d` and measured `platform.joint_angle`. It does not change robot
@@ -178,8 +306,7 @@ range or a calibrated 1 m defender visit.
 
 Set `app.max_speed=0` with OSGAR's `--params` to disable forward travel (scanning
 still articulates the platform). For a fully stationary collection run also use
-`app.allow_reverse=False`, or select
-`dh2.main:ConeDetector` as the application driver for detection-only work.
+`app.allow_reverse=False`.
 
 `terminate_on_stop: true` makes a pressed emergency stop raise
 `EmergencyStopException` and end the application, allowing OSGAR to shut down
@@ -307,3 +434,137 @@ These synthetic tests check persistent stops, unknown depth, lost targets,
 side preference, parallel detection handling, empty boxes and repeat counting.
 The first robot log was replayed as described above. Follow `DEVELOPMENT.md`
 for subsequent replay-based changes.
+
+## Offline rolling obstacle map
+
+Generate pose logs first with `dh2.pose_replay` using the matching factory
+calibration. For the December M04 indoor runs, use the repository root and run
+
+```bash
+uv run --locked python -m dh2.pose_replay /data/matty/m04-dh2-261228_*.log \
+  --calibration /data/matty/m04-dh2-oak-calibration.json --output /tmp/dh2-dec
+uv run --locked python -m dh2.rolling_map /data/matty/m04-dh2-261228_*.log \
+  --metadata /data/matty/m04-depth-metadata.json --pose-dir /tmp/dh2-dec \
+  --output /tmp/dh2-maps --period 1
+```
+
+Each recording gets a map.png preview, a report.json summary and map.npz
+snapshots. The preview zooms to 2 m around the joint. The full grid spans
+6 m with fixed odometry axes. Cell [row, column] has world centre
+`(origin + [column, row] + 0.5) * resolution`. Count is the number of supporting
+depth frames. Last is the most recent observation in log seconds, or −1.
+Snapshots include the joint, front quaternion, time, segment and event.
+The arrow shows heading only. Blank space is unknown.
+
+The indoor prototype samples every third pixel from 0.3 to 2 m and estimates
+a horizontal floor from at least 80 nearby samples within 4 cm of nominal floor
+height. A cell needs three samples 8–45 cm above that floor in each of at
+least two frames. Zero depth and missing floor support leave memory intact.
+Leaving the window or crossing an invalid motion interval discards evidence.
+Every synchronized depth frame updates the map independently of snapshot period.
+For recorded oak.depth_frame bundles, project depth with the interpolated
+front pose at depth_capture_time_us and timestamp cell evidence at capture.
+Skip evidence if the capture pose is unavailable, crosses a pose break or
+falls after receipt. The report counts these frames under no_capture_pose.
+Snapshots and steering comparisons stay at receipt time. Older recordings
+without the bundle use receipt time throughout. The report identifies the
+mode in depth_clock. Offline interpolation can use a later pose sample.
+The map uses the SDK depth intrinsics and assumes the left optical centre is
+37.5 mm left of the housing centre. It does not model slopes or moving objects.
+
+On 28 December 2026 the diagnostic rectangle 15–45 cm forward and ±16 cm
+laterally from the joint contained remembered cells at all seven front contacts.
+The preceding periodic snapshots also contained 11 cells at +62.637 s in
+114656 and nine at +36.937 s in 122422. At the respective first contacts the
+youngest evidence was 4.71 and 5.46 seconds old. No bumper observations
+contribute to the grid. In contact-free 122045 the rectangle contained evidence
+in 41 of 108 periodic snapshots. This region is an exploratory choice. The articulated sweep below uses the measured body dimensions.
+
+## Offline articulated sweep
+
+After building the rolling maps, run
+
+```bash
+uv run --locked python -m dh2.sweep /data/matty/m04-dh2-261228_*.log --maps /tmp/dh2-maps
+```
+
+Each map directory receives sweep.json. At each snapshot the model takes the
+latest measured joint angle and steering command at or before the snapshot.
+It rotates two rectangles about a translating joint in increments up to 2°
+using symmetric 16 cm axle offsets and zero mean wheel travel. It then projects
+a constant-angle arc in steps up to 2 cm for 50 cm forward or 30 cm reverse.
+A zero speed command only sweeps the articulation. Simultaneous steering and
+propulsion may follow a different path.
+
+Each rectangle extends 28 cm from the joint to its bumper and spans the
+38 cm measured across the outer wheel edges. This assumes full width along
+both sections. The 31.5 cm wheel track remains a separate odometry parameter.
+Supply
+`--dimensions FRONT REAR WIDTH` in metres for measured joint-to-face distances
+and overall width. The optional `--margin` expands each rectangle in metres.
+The default is zero for this comparison. The check uses confirmed cell centres.
+Each cell counts once, in initial overlap, steering or rolling order.
+The signed first_roll_m is travel to the first newly intersected cell centre.
+It cannot measure bumper clearance.
+
+With the default geometry and one-second snapshots, the last periodic samples
+before first contact in 114656 and 122422 both picked up new cells at the first 2 cm sample
+of projected travel. The initial footprints already overlapped 11 and five
+cells respectively. In contact-free 122045 all 12 forward periodic snapshots
+also intersected new cells within 50 cm. Some requests ended before that horizon.
+The map can contain stale evidence and the interpolated poses use later inputs.
+Compare the projected sweep with actual travel before using these results for
+control. No driving decisions consume this offline output.
+
+### Would a map veto have interrupted driving?
+
+After generating the maps and sweeps above, run
+
+```sh
+uv run --locked python -m dh2.sweep_audit /data/matty/m04-dh2-261228_*.log \
+  --maps /tmp/dh2-maps --pose-dir /tmp/dh2-dec --output /tmp/sweep-audit.csv
+```
+
+[December results](../doc/dh2-sweep-audit.csv) cover 30 periodic snapshots
+with forward commands. Freeze the map at each snapshot and keep only cells
+newly intersected during the predicted roll. Count how many of those centres
+the recorded pose and measured articulation place inside the footprint before
+the first nonpositive command (`entered`). Stop sampling at a pose break.
+Times are seconds from log start. `contact` covers the command interval,
+while `next_contact` includes later events. Rows sharing a stop time overlap.
+Joint travel and predicted wheel travel are different quantities.
+
+Switching depth projection from receipt to capture time preserved all 247
+snapshot timestamps. Both runs flagged 28 of 30 forward snapshots, with 20
+showing overlap on the estimated path and 15 after trimming. Individual cell
+counts changed. At 51.77 s the footprint entered 11 predicted cells instead
+of nine. Timing alone does not explain the overlap.
+
+In contact-free 122045 the 12 warnings cover six forward intervals.
+
+| Snapshot times (s) | Entered / predicted cells per snapshot | Entered after trimming 5 cm per side |
+| --- | --- | --- |
+| 19.47, 25.87, 26.87, 32.77 | 0/5, 0/3, 0/4, 0/4 | 0, 0, 0, 0 |
+| 38.88–40.77 | 8/9, 7/8, 2/3 | 5, 3, 0 |
+| 51.77–53.78 | 11/17, 9/14, 3/11 | 10, 8, 3 |
+| 67.87–68.87 | 2/3, 2/2 | 0, 0 |
+
+The first four predictions were never tested by the driven path. The last
+interval is sensitive to the assumed full-width rectangle. Two other intervals
+still show substantial overlap inside it. Even a 10 cm prediction horizon
+would flag all six snapshots in those two intervals. Trimming is a diagnostic
+only and would exclude the outer wheels.
+
+At 51.77 s one entered cell had 117 supporting frames. At 38.88 s at least
+one entered cell was observed in the current frame. The support maximum and
+youngest age can refer to different cells. By comparison, at 36.94 s in
+122422 the two entered cells before front contact had at most 21 supporting
+frames and were both at least 6 s old. A short expiry could discard both.
+In 114656 propulsion stopped just 0.5 ms after the 62.64 s snapshot.
+The bookshelf contact followed during articulation at 63.48 s, outside the
+forward check.
+
+Keep the map advisory. Bumpers do not establish free space across the whole
+body, and the map and path share odometry errors. Inspect the depth frames
+that populated the inner cells at 38.88 and 51.77 s against later views of
+the same floor area before changing the obstacle threshold or footprint.
