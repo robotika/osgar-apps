@@ -434,3 +434,43 @@ These synthetic tests check persistent stops, unknown depth, lost targets,
 side preference, parallel detection handling, empty boxes and repeat counting.
 The first robot log was replayed as described above. Follow `DEVELOPMENT.md`
 for subsequent replay-based changes.
+
+## Offline rolling obstacle map
+
+Generate pose logs first with `dh2.pose_replay` using the matching factory
+calibration. For the December M04 indoor runs, use the repository root and run
+
+```bash
+uv run --locked python -m dh2.pose_replay /data/matty/m04-dh2-261228_*.log \
+  --calibration /data/matty/m04-dh2-oak-calibration.json --output /tmp/dh2-dec
+uv run --locked python -m dh2.rolling_map /data/matty/m04-dh2-261228_*.log \
+  --metadata /data/matty/m04-depth-metadata.json --pose-dir /tmp/dh2-dec \
+  --output /tmp/dh2-maps --period 1
+```
+
+Each recording gets a map.png preview, a report.json summary and map.npz
+snapshots. The preview zooms to 2 m around the joint. The full grid spans
+6 m with fixed odometry axes. Cell [row, column] has world centre
+`(origin + [column, row] + 0.5) * resolution`. Count is the number of supporting
+depth frames. Last is the most recent observation in log seconds, or −1.
+Snapshots include the joint, front quaternion, time, segment and event.
+The arrow shows heading only. Blank space is unknown.
+
+The indoor prototype samples every third pixel from 0.3 to 2 m and estimates
+a horizontal floor from at least 80 nearby samples within 4 cm of nominal floor
+height. A cell needs three samples 8–45 cm above that floor in each of at
+least two frames. Zero depth and missing floor support leave memory intact.
+Leaving the window or crossing an invalid motion interval discards evidence.
+Every synchronized depth frame updates the map independently of snapshot period.
+Pose interpolation uses depth receipt time and can use a later pose sample.
+The map uses the SDK depth intrinsics and assumes the left optical centre is
+37.5 mm left of the housing centre. It does not model slopes or moving objects.
+
+On 28 December 2026 the diagnostic rectangle 15–45 cm forward and ±16 cm
+laterally from the joint contained remembered cells at all seven front contacts.
+The preceding periodic snapshots also contained 12 cells at +62.637 s in
+114656 and eight at +36.937 s in 122422. At the respective first contacts the
+youngest evidence was 3.34 and 5.39 seconds old. No bumper observations
+contribute to the grid. In contact-free 122045 the rectangle contained evidence
+in 41 of 108 periodic snapshots. This region is an exploratory choice. A motion
+veto still needs measured bumper extents and articulated sweep validation.
