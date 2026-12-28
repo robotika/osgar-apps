@@ -8,6 +8,19 @@ The event recordings and their replay results are summarized in
 `Castle`, `ConeDetector` and `ConeApproach` prototypes have been removed.
 All 15 recordings from 2026-10-31 replay with matching controller outputs.
 
+## OAK calibration and sensor checks
+
+The shared configuration records fused orientation, raw acceleration and
+angular velocity in batches of five. See the [indoor sensor guide](doc/sensors.md)
+for camera-only calibration, zero-speed recording and M04 reference results.
+
+```bash
+uv run --locked python -m dh2.sensor_check /data/matty/m04-dh2-261102_174346.log \
+  --output /tmp/dh2-sensors --require-oak-imu
+```
+
+Omit `--require-oak-imu` when inspecting competition recordings without OAK IMU data.
+
 ## Interactive recording viewer
 
 From the repository root, open one recording or a sequence in command-line order:
