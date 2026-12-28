@@ -472,5 +472,40 @@ The preceding periodic snapshots also contained 12 cells at +62.637 s in
 114656 and eight at +36.937 s in 122422. At the respective first contacts the
 youngest evidence was 3.34 and 5.39 seconds old. No bumper observations
 contribute to the grid. In contact-free 122045 the rectangle contained evidence
-in 41 of 108 periodic snapshots. This region is an exploratory choice. A motion
-veto still needs measured bumper extents and articulated sweep validation.
+in 41 of 108 periodic snapshots. This region is an exploratory choice. The articulated sweep below uses the measured body dimensions.
+
+## Offline articulated sweep
+
+After building the rolling maps, run
+
+```bash
+uv run --locked python -m dh2.sweep /data/matty/m04-dh2-261228_*.log --maps /tmp/dh2-maps
+```
+
+Each map directory receives sweep.json. At each snapshot the model takes the
+latest measured joint angle and steering command at or before the snapshot.
+It rotates two rectangles about a translating joint in increments up to 2°
+using symmetric 16 cm axle offsets and zero mean wheel travel. It then projects
+a constant-angle arc in steps up to 2 cm for 50 cm forward or 30 cm reverse.
+A zero speed command only sweeps the articulation. Simultaneous steering and
+propulsion may follow a different path.
+
+Each rectangle extends 28 cm from the joint to its bumper and spans the
+38 cm measured across the outer wheel edges. This assumes full width along
+both sections. The 31.5 cm wheel track remains a separate odometry parameter.
+Supply
+`--dimensions FRONT REAR WIDTH` in metres for measured joint-to-face distances
+and overall width. The optional `--margin` expands each rectangle in metres.
+The default is zero for this comparison. The check uses confirmed cell centres.
+Each cell counts once, in initial overlap, steering or rolling order.
+The signed first_roll_m is travel to the first newly intersected cell centre.
+It cannot measure bumper clearance.
+
+With the default geometry and one-second snapshots, the last periodic samples
+before first contact in 114656 and 122422 both picked up new cells at the first 2 cm sample
+of projected travel. The initial footprints already overlapped 12 and five
+cells respectively. In contact-free 122045 all 12 forward periodic snapshots
+also intersected new cells within 50 cm. Some requests ended before that horizon.
+The map can contain stale evidence and the interpolated poses use later inputs.
+Compare the projected sweep with actual travel before using these results for
+control. No driving decisions consume this offline output.
