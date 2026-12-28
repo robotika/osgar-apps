@@ -241,6 +241,7 @@ class ConeExploreTest(unittest.TestCase):
             (datetime.timedelta(seconds=0.3), 'detections', []),
         ]
         self.node.run()
+        self.assertIsNone(self.node._run_error)
         self.bus.shutdown.assert_called_once()
         self.assertEqual(self.bus.listen.call_count, 1)
         self.assertFalse(self.node.moving)

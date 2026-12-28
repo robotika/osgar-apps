@@ -92,6 +92,8 @@ class ConeExplore(Node):
         try:
             super().run()
         except EmergencyStopException:
+            # Node.run records every exception for replay. This stop is intentional.
+            self._run_error = None
             self.request_stop()
 
 
