@@ -509,3 +509,50 @@ also intersected new cells within 50 cm. Some requests ended before that horizon
 The map can contain stale evidence and the interpolated poses use later inputs.
 Compare the projected sweep with actual travel before using these results for
 control. No driving decisions consume this offline output.
+
+### Would a map veto have interrupted driving?
+
+After generating the maps and sweeps above, run
+
+```sh
+uv run --locked python -m dh2.sweep_audit /data/matty/m04-dh2-261228_*.log \
+  --maps /tmp/dh2-maps --pose-dir /tmp/dh2-dec --output /tmp/sweep-audit.csv
+```
+
+[December results](../doc/dh2-sweep-audit.csv) cover 30 periodic snapshots
+with forward commands. Freeze the map at each snapshot and keep only cells
+newly intersected during the predicted roll. Count how many of those centres
+the recorded pose and measured articulation place inside the footprint before
+the first nonpositive command (`entered`). Stop sampling at a pose break.
+Times are seconds from log start. `contact` covers the command interval,
+while `next_contact` includes later events. Rows sharing a stop time overlap.
+Joint travel and predicted wheel travel are different quantities.
+
+In contact-free 122045 the 12 warnings cover six forward intervals.
+
+| Snapshot times (s) | Entered / predicted cells per snapshot | Entered after trimming 5 cm per side |
+| --- | --- | --- |
+| 19.47, 25.87, 26.87, 32.77 | 0/9, 0/2, 0/3, 0/4 | 0, 0, 0, 0 |
+| 38.88–40.77 | 7/8, 8/9, 2/5 | 4, 3, 0 |
+| 51.77–53.78 | 9/13, 7/10, 2/7 | 8, 6, 2 |
+| 67.87–68.87 | 2/3, 2/2 | 0, 0 |
+
+The first four predictions were never tested by the driven path. The last
+interval is sensitive to the assumed full-width rectangle. Two other intervals
+still show substantial overlap inside it. Even a 10 cm prediction horizon
+would flag all six snapshots in those two intervals. Trimming is a diagnostic
+only and would exclude the outer wheels.
+
+At 51.77 s one entered cell had 104 supporting frames. At 38.88 s at least
+one entered cell was observed in the current frame. The support maximum and
+youngest age can refer to different cells. By comparison, at 36.94 s in
+122422 the two entered cells before front contact had at most 21 supporting
+frames and were both at least 6 s old. A short expiry could discard both.
+In 114656 propulsion stopped just 0.5 ms after the 62.64 s snapshot.
+The bookshelf contact followed during articulation at 63.48 s, outside the
+forward check.
+
+Keep the map advisory. Bumpers do not establish free space across the whole
+body, and the map and path share odometry errors. Inspect the depth frames
+that populated the inner cells at 38.88 and 51.77 s against later views of
+the same floor area before changing the obstacle threshold or footprint.
