@@ -462,15 +462,21 @@ height. A cell needs three samples 8–45 cm above that floor in each of at
 least two frames. Zero depth and missing floor support leave memory intact.
 Leaving the window or crossing an invalid motion interval discards evidence.
 Every synchronized depth frame updates the map independently of snapshot period.
-Pose interpolation uses depth receipt time and can use a later pose sample.
+For recorded oak.depth_frame bundles, project depth with the interpolated
+front pose at depth_capture_time_us and timestamp cell evidence at capture.
+Skip evidence if the capture pose is unavailable, crosses a pose break or
+falls after receipt. The report counts these frames under no_capture_pose.
+Snapshots and steering comparisons stay at receipt time. Older recordings
+without the bundle use receipt time throughout. The report identifies the
+mode in depth_clock. Offline interpolation can use a later pose sample.
 The map uses the SDK depth intrinsics and assumes the left optical centre is
 37.5 mm left of the housing centre. It does not model slopes or moving objects.
 
 On 28 December 2026 the diagnostic rectangle 15–45 cm forward and ±16 cm
 laterally from the joint contained remembered cells at all seven front contacts.
-The preceding periodic snapshots also contained 12 cells at +62.637 s in
-114656 and eight at +36.937 s in 122422. At the respective first contacts the
-youngest evidence was 3.34 and 5.39 seconds old. No bumper observations
+The preceding periodic snapshots also contained 11 cells at +62.637 s in
+114656 and nine at +36.937 s in 122422. At the respective first contacts the
+youngest evidence was 4.71 and 5.46 seconds old. No bumper observations
 contribute to the grid. In contact-free 122045 the rectangle contained evidence
 in 41 of 108 periodic snapshots. This region is an exploratory choice. The articulated sweep below uses the measured body dimensions.
 
@@ -503,7 +509,7 @@ It cannot measure bumper clearance.
 
 With the default geometry and one-second snapshots, the last periodic samples
 before first contact in 114656 and 122422 both picked up new cells at the first 2 cm sample
-of projected travel. The initial footprints already overlapped 12 and five
+of projected travel. The initial footprints already overlapped 11 and five
 cells respectively. In contact-free 122045 all 12 forward periodic snapshots
 also intersected new cells within 50 cm. Some requests ended before that horizon.
 The map can contain stale evidence and the interpolated poses use later inputs.
@@ -528,13 +534,19 @@ Times are seconds from log start. `contact` covers the command interval,
 while `next_contact` includes later events. Rows sharing a stop time overlap.
 Joint travel and predicted wheel travel are different quantities.
 
+Switching depth projection from receipt to capture time preserved all 247
+snapshot timestamps. Both runs flagged 28 of 30 forward snapshots, with 20
+showing overlap on the estimated path and 15 after trimming. Individual cell
+counts changed. At 51.77 s the footprint entered 11 predicted cells instead
+of nine. Timing alone does not explain the overlap.
+
 In contact-free 122045 the 12 warnings cover six forward intervals.
 
 | Snapshot times (s) | Entered / predicted cells per snapshot | Entered after trimming 5 cm per side |
 | --- | --- | --- |
-| 19.47, 25.87, 26.87, 32.77 | 0/9, 0/2, 0/3, 0/4 | 0, 0, 0, 0 |
-| 38.88–40.77 | 7/8, 8/9, 2/5 | 4, 3, 0 |
-| 51.77–53.78 | 9/13, 7/10, 2/7 | 8, 6, 2 |
+| 19.47, 25.87, 26.87, 32.77 | 0/5, 0/3, 0/4, 0/4 | 0, 0, 0, 0 |
+| 38.88–40.77 | 8/9, 7/8, 2/3 | 5, 3, 0 |
+| 51.77–53.78 | 11/17, 9/14, 3/11 | 10, 8, 3 |
 | 67.87–68.87 | 2/3, 2/2 | 0, 0 |
 
 The first four predictions were never tested by the driven path. The last
@@ -543,7 +555,7 @@ still show substantial overlap inside it. Even a 10 cm prediction horizon
 would flag all six snapshots in those two intervals. Trimming is a diagnostic
 only and would exclude the outer wheels.
 
-At 51.77 s one entered cell had 104 supporting frames. At 38.88 s at least
+At 51.77 s one entered cell had 117 supporting frames. At 38.88 s at least
 one entered cell was observed in the current frame. The support maximum and
 youngest age can refer to different cells. By comparison, at 36.94 s in
 122422 the two entered cells before front contact had at most 21 supporting

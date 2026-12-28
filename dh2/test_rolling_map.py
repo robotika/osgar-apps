@@ -3,10 +3,21 @@ import unittest
 import numpy as np
 from osgar.lib import quaternion as quat
 
-from dh2.rolling_map import Grid, nearby, obstacles
+from dh2.rolling_map import Grid, capture_pose, nearby, obstacles
 
 
 class RollingMapTest(unittest.TestCase):
+    def test_capture_before_receipt(self):
+        times = np.array([1., 1.1, 1.2])
+        positions = np.array([[0., 0, 0], [.02, 0, 0], [.04, 0, 0]])
+        poses = times, positions, [quat.identity()] * 3, [True] * 3
+        segments = [0, 1, 1]
+        pose = capture_pose(1.13, 1.2, poses, segments, 1)
+        self.assertAlmostEqual(pose[0][0], .026)
+        for t in (1., 1.05, 1.18):
+            self.assertIsNone(capture_pose(t, 1.15, poses, segments, 1))
+        self.assertIsNotNone(capture_pose(1.1, 1.15, poses, segments, 1))
+
     def test_memory_survives_blind_scan_and_window_shift(self):
         grid = Grid()
         grid.center([0, 0])

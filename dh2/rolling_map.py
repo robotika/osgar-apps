@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+from osgar.bundle_replay import BundleReplay, read_header
 from osgar.lib import quaternion as quat
 from osgar.lib.serialize import deserialize
 from osgar.logger import LogReader, lookup_stream_names
@@ -82,6 +83,16 @@ def trajectory(path):
     return (np.asarray(times), np.asarray(positions), rotations, np.ones(len(rows), dtype=bool)), segments
 
 
+def capture_pose(captured, received, poses, segments, segment):
+    times = poses[0]
+    i = np.searchsorted(times, captured)
+    if captured > received or i == len(times) or segments[i] != segment:
+        return None
+    if times[i] != captured and (i == 0 or segments[i - 1] != segment):
+        return None
+    return pose_at(captured, poses)
+
+
 def build(path, pose_dir, k, period):
     directory = pose_dir / path.stem
     if Path(json.loads((directory / 'report.json').read_text())['source']).name != path.name:
@@ -89,17 +100,22 @@ def build(path, pose_dir, k, period):
     poses, segments = trajectory(directory / 'pose.log')
     times = poses[0]
     names = lookup_stream_names(str(path))
-    depth_id = names.index('oak.depth') + 1
-    bumper_id = names.index('platform.bumpers_front') + 1
+    with LogReader(str(path)) as log:
+        manifests = read_header(log)
+    bundled = 'oak.depth_frame' in manifests
+    source = 'oak.depth_frame[depth,depth_capture_time_us]' if bundled else 'oak.depth'
+    links = [(source, 'mapping.depth'), ('platform.bumpers_front', 'mapping.contact')]
+    plan = BundleReplay(names, manifests, 'mapping', links, strict=False)
     snapshots = []
     segment = None
     due = 0
-    stats = dict(depth=0, no_pose=0, no_floor=0, contacts=0)
-    with LogReader(str(path), only_stream_id=[depth_id, bumper_id]) as log:
-        for stamp, sid, raw in log:
+    stats = dict(depth_clock="capture" if bundled else "receipt", no_capture_pose=0,
+                 depth=0, no_pose=0, no_floor=0, contacts=0)
+    with LogReader(str(path)) as log:
+        for stamp, key, value in plan.events(log):
             t = stamp.total_seconds()
-            contact = sid == bumper_id
-            if contact and not deserialize(raw):
+            contact = plan.inputs[key] == 'contact'
+            if contact and not value:
                 continue
             stats['contacts' if contact else 'depth'] += 1
             i = int(np.searchsorted(times, t))
@@ -118,12 +134,20 @@ def build(path, pose_dir, k, period):
             if contact:
                 snapshots.append(grid.snapshot(t, pose, segment, 'front_contact'))
                 continue
-            depth = deserialize(raw)
+            # Snapshot and command times stay on the receipt timeline.
+            captured, camera_joint, depth = t, pose, value
+            if bundled:
+                captured = value['depth_capture_time_us'] / 1e6
+                depth = value['depth']
+                camera_joint = capture_pose(captured, t, poses, segments, segment)
             if depth.shape != (400, 640):
                 raise ValueError('Expected 640x400 left-aligned depth')
-            xy, floor = obstacles(depth, pose, k)
-            stats['no_floor'] += int(floor is None)
-            grid.observe(xy, t)
+            if camera_joint is None:
+                stats['no_capture_pose'] += 1
+            else:
+                xy, floor = obstacles(depth, camera_joint, k)
+                stats['no_floor'] += int(floor is None)
+                grid.observe(xy, captured)
             if t >= due:
                 snapshots.append(grid.snapshot(t, pose, segment, 'periodic'))
                 due += period
