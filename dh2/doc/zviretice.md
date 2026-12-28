@@ -33,11 +33,11 @@ uv run --locked python -m osgar.replay \
 Use the configuration embedded in the log for baseline replay. Overriding it with
 `--config` can discard recorded settings; `-F` deliberately skips output matching.
 Raw recordings remain external to Git. Earlier indoor/development recordings are
-discussed in [README.md](README.md) rather than repeated here.
+discussed in [README.md](../README.md) rather than repeated here.
 
 ## Site and behavior used
 
-The site reference is [zviretice.osm.gz](zviretice.osm.gz): castle outline way
+The site reference is [zviretice.osm.gz](../zviretice.osm.gz): castle outline way
 24857326, entry bridge way 331858639. The outline spans approximately 60 × 76 m;
 it is context, not a traversability map. No geofence or OSM route was active.
 

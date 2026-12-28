@@ -1,7 +1,10 @@
 # DH2 scan-and-advance exploration
 
 The event recordings and their replay results are summarized in
-[zviretice.md](zviretice.md). `ConeExplore` is the sole controller; the earlier
+[the Zvířetice event notes](doc/zviretice.md). See also the
+[four-cone review and map](doc/cone-review.md).
+
+`ConeExplore` is the sole controller; the earlier
 `Castle`, `ConeDetector` and `ConeApproach` prototypes have been removed.
 All 15 recordings from 2026-10-31 replay with matching controller outputs.
 

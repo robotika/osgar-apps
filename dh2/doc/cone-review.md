@@ -1,6 +1,6 @@
 # Four cone sites — Zvířetice, 31 October 2026
 
-Review of the 15 M04 DH2 recordings and the stored [OSM map](zviretice.osm.gz).
+Review of the 15 M04 DH2 recordings and the stored [OSM map](../zviretice.osm.gz).
 The evidence supports **four distinct cone sites: three reported, one seen but
 not reached/reported**. Five application report events represent repeated visits
 to three sites. These labels describe this review, not the game's defender IDs
