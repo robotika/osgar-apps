@@ -8,6 +8,7 @@ import numpy as np
 from osgar.lib import quaternion as quat
 from osgar.node import Node
 
+from matty.camera import robot_calibration
 from matty.odometry import validate_bounds, wheel_interval
 
 
@@ -165,6 +166,9 @@ class MattyPose3D(Node):
     def __init__(self, config, bus):
         super().__init__(config, bus)
         bus.register(*POSE_MEMBERS, bundles={'pose': POSE_MEMBERS})
+        if config.get('use_robot_calibration'):
+            prefix = config.get('env', {}).get('OSGAR_LOGS_PREFIX')
+            config = {**robot_calibration(prefix), **config}
         self.model = PoseEstimator(config)
         self.front_from_fused = unit_quaternion(config['front_from_fused'])
         self.rear_from_esp = unit_quaternion(config['rear_from_esp'])

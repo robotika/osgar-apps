@@ -1,0 +1,65 @@
+{
+  "version": 2,
+  "robot": {
+    "env": {"OSGAR_LOGS_PREFIX": null},
+    "modules": {
+      "pose": {
+        "driver": "matty.pose3d:MattyPose3D",
+        "init": {"use_robot_calibration": true}
+      },
+      "app": {
+        "driver": "matty.go:MattyGo",
+        "init": {"max_speed": 0.15, "dist": 1.0, "steering_deg": 0, "timeout": 12}
+      },
+      "platform": {
+        "driver": "osgar.platforms.matty:Matty",
+        "init": {"max_speed": 0.15},
+        "shutdown_after": ["app"]
+      },
+      "timer": {"driver": "timer", "init": {"sleep": 0.1}},
+      "serial": {
+        "driver": "serial",
+        "init": {"port": "/dev/esp32", "speed": 115200},
+        "shutdown_after": ["platform"]
+      },
+      "oak": {
+        "driver": "osgar.drivers.oak_camera:OakCamera",
+        "init": {
+          "fps": 10,
+          "is_color": true,
+          "video_encoder": "h265",
+          "is_depth": true,
+          "laser_projector_current": 0,
+          "flood_light_current": 0,
+          "is_imu_enabled": true,
+          "imu_orientation": true,
+          "imu_raw_data": true,
+          "number_imu_records": 5,
+          "disable_magnetometer_fusion": true,
+          "mono_resolution": [640, 400],
+          "color_resolution": "THE_1080_P",
+          "color_manual_focus": 130,
+          "stereo_median_filter": "KERNEL_3x3",
+          "stereo_extended_disparity": false,
+          "stereo_subpixel": false,
+          "stereo_left_right_check": true,
+          "color_depth_alignment": false
+        }
+      }
+    },
+    "links": [
+      ["serial.raw", "platform.esp_data"],
+      ["platform.esp_data", "serial.raw"],
+      ["timer.tick", "platform.tick"],
+      ["platform.odometry", "pose.odometry"],
+      ["platform.rotation", "pose.rotation"],
+      ["oak.orientation_list", "pose.orientation_list"],
+      ["pose.data_time_us", "app.data_time_us"],
+      ["platform.emergency_stop", "app.emergency_stop"],
+      ["platform.bumpers_front", "app.bumpers_front"],
+      ["platform.bumpers_rear", "app.bumpers_rear"],
+      ["platform.pose2d", "app.pose2d"],
+      ["app.desired_steering", "platform.desired_steering"]
+    ]
+  }
+}

@@ -5,7 +5,45 @@ quality information, with no motion commands. This first version has planar
 joint translation and separate front/rear 3D attitudes; it is not full terrain
 odometry and is not used by the DH2 controller yet.
 
-Inputs:
+## Record a Matty test
+
+[matty-go-cam.json](config/matty-go-cam.json) replaces the former
+Robotem rovně config. Run from the repository root. Check the robot's
+`OSGAR_LOGS_PREFIX` before launch. With `use_robot_calibration` enabled,
+`m04-` selects [M04's factory export](calibration/m04-oak-calibration.json)
+for camera `14442C10116FDAD600`. Selection uses the prefix alone. Verify
+the camera identity separately if swapping hardware. A missing prefix or
+missing file prevents startup. For another robot, capture its own file
+with `python -m dh2.capture_calibration --output matty/calibration/m05-oak-calibration.json`
+(substitute its prefix), then verify the mounting and sensor axes.
+
+**The default run drives forward.** For the first recording use zero
+propulsion with the steering centred. Allow space for the joint to move.
+The app ends on STOP or either bumper, including at startup.
+
+```bash
+uv run --locked python -m osgar.record matty/config/matty-go-cam.json \
+  --duration 30 --params app.max_speed=0 app.steering_deg=0 app.timeout=30
+```
+
+For stationary articulation change `app.steering_deg` to 30 or -30.
+The app waits for the first pose timestamp, platform status and a planar
+pose before issuing the test command. It measures displacement from that
+point with `platform.pose2d`. On a clear path with room to stop, omit the
+overrides for a 1 m forward test at 0.15 m/s. The Go motion timeout is
+12 s. A negative `app.dist` commands reverse. Distance is estimated straight-line
+displacement, even in a turn. There is no depth obstacle avoidance.
+
+The OAK records H.265 color and left-aligned depth at 10 fps. At 100 Hz,
+five IMU samples span about 40 ms compared with 90 ms for ten. Smaller
+batches reduce waiting for a bracketing attitude without changing the
+sample rate. Actual delivery depends on scheduling.
+
+Replay a new recording with `uv run --locked python -m osgar.replay LOG --module pose`.
+Use the same calibration file as the recording. The pose quality geometry
+identifier includes a digest of its contents.
+
+## Pose inputs and outputs
 
 | Input | Meaning |
 | --- | --- |
@@ -39,7 +77,7 @@ using front/rear yaw and finite axle lever-arm changes. Thus stationary steering
 can move the joint even when mean wheel travel is zero. This is a planar no-slip
 model: constraint RMS reports disagreement, not a complete slip detector.
 
-Required configuration (distances in metres):
+Supply these values directly or use the robot calibration above (metres).
 
 - `wheel_order`: incoming indices for FL, FR, RL, RR.
 - `front_axle`, `rear_axle`, `track`: positive axle-to-joint distances and track.

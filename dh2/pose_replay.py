@@ -1,7 +1,6 @@
 """Build a passive Matty pose replay log from historical DH2 data."""
 
 import argparse
-import hashlib
 import json
 from datetime import timedelta
 from pathlib import Path
@@ -14,29 +13,8 @@ from osgar.lib.serialize import deserialize
 from osgar.logger import LogReader, LogWriter, lookup_stream_names
 
 from dh2.encoder_audit import read_recording
+from matty.camera import settings_from_calibration
 from matty.pose3d import POSE_MEMBERS, MattyPose3D
-
-RAW_TO_FUSED = np.array([[0, -1, 0], [-1, 0, 0], [0, 0, -1]])
-OPTICAL_TO_BODY = np.array([[0, 0, 1], [-1, 0, 0], [0, -1, 0]])
-
-
-def settings_from_calibration(path):
-    raw = Path(path).read_bytes()
-    calibration = json.loads(raw)
-    queries = calibration['queried']
-    imu_to_left = np.asarray(queries['imu_to_left_metres'])[:3, :3]
-    rectification = np.asarray(queries['left_rectification_rotation'])
-    front_from_fused = OPTICAL_TO_BODY @ rectification @ imu_to_left @ RAW_TO_FUSED.T
-    np.testing.assert_allclose(front_from_fused.T @ front_from_fused, np.eye(3), atol=1e-5)
-    if np.linalg.det(front_from_fused) < 0:
-        raise ValueError('Calibration rotation has negative determinant')
-    return dict(front_from_fused=quat.from_rotation_matrix(front_from_fused.tolist()),
-                rear_from_esp=quat.identity(), wheel_order=[0, 1, 2, 3],
-                front_axle=.16, rear_axle=.16, track=.315, housing_offset=[.21, 0, .16],
-                geometry_verified=False,
-                geometry_id=f'{calibration["device_id"]}:factory-{hashlib.sha256(raw).hexdigest()[:12]}:'
-                            'nominal-front-mount-firmware-wheel-order-planar-v1')
-
 
 ODOMETRY = ('status', 'speed', 'joint_angle', 'wheel_distances')
 CHANNELS = ('rotation', 'odometry', 'orientation_list')
