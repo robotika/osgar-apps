@@ -131,8 +131,6 @@ class SchedulingTest(unittest.TestCase):
         node.on_rotation([0, 0, 0])
         node.on_odometry(dict(status=128, speed=0, joint_angle=[1200], wheel_distances=[0] * 4))
         bus.publish_bundle.assert_not_called()
-        # A configured offset can align individual acquisition times to host.
-        node.imu_offset = 0
         node.time = timedelta(seconds=1.1)
         node.on_orientation_list([[.95, 0, 0, 0, 0, 1], [1.05, 0, 0, 0, 0, 1]])
         bus.publish_bundle.assert_called_once()
@@ -147,12 +145,11 @@ class SchedulingTest(unittest.TestCase):
         self.assertEqual(set(result),
                          {'pose3d', 'rear_pose3d', 'housing_pose3d', 'pose_quality', 'data_time_us'})
 
-    def test_batch_clock_preserves_individual_offsets(self):
+    def test_recording_seconds_are_independent_of_batch_delay(self):
         node = MattyPose3D(config(), MagicMock())
         node.time = timedelta(seconds=10)
         node.on_orientation_list([[2, 0, 0, 0, 0, 1], [2.01, 0, 0, 0, 0, 1]])
-        np.testing.assert_allclose([t for t, _ in node.attitudes.samples], [9.99, 10])
-        self.assertEqual(node.clock_mode, 'first_batch_receipt_approximation')
+        np.testing.assert_allclose([t for t, _ in node.attitudes.samples], [2, 2.01])
 
 
 if __name__ == '__main__':

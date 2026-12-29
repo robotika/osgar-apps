@@ -169,10 +169,6 @@ class MattyPose3D(Node):
         self.front_from_fused = unit_quaternion(config['front_from_fused'])
         self.rear_from_esp = unit_quaternion(config['rear_from_esp'])
         self.attitudes = Attitudes(config.get('max_attitude_gap', .3))
-        self.imu_offset = config.get('imu_time_offset')
-        if self.imu_offset is not None and not math.isfinite(self.imu_offset):
-            raise ValueError('imu_time_offset must be finite')
-        self.clock_mode = 'configured_offset' if self.imu_offset is not None else 'first_batch_receipt_approximation'
         self.rear = None
         self.pending = deque()
         self.skipped = 0
@@ -191,12 +187,10 @@ class MattyPose3D(Node):
     def on_orientation_list(self, data):
         if not data:
             return
-        if self.imu_offset is None:
-            self.imu_offset = self.time.total_seconds() - data[-1][0]
-        for device_time, _, x, y, z, w in data:
+        for time_s, _, x, y, z, w in data:
             # R_odom_front = R_odom_fused * R_fused_front.
             q = quat.multiply(unit_quaternion([x, y, z, w]), quat.conjugate(self.front_from_fused))
-            self.attitudes.add(device_time + self.imu_offset, q)
+            self.attitudes.add(time_s, q)
         self.drain()
 
     def on_odometry(self, data):
@@ -232,8 +226,7 @@ class MattyPose3D(Node):
                 continue
             outputs = self.model.update(timestamp, bundle, front, rear[1])
             outputs['pose_quality'].update(
-                publish_time_s=self.time.total_seconds(), imu_clock_mode=self.clock_mode,
-                imu_time_offset_s=self.imu_offset, rear_age_s=timestamp - rear[0],
+                publish_time_s=self.time.total_seconds(), rear_age_s=timestamp - rear[0],
                 geometry_id=self.geometry_id, geometry_verified=self.geometry_verified,
                 skipped_inputs=self.skipped,
                 usable_for_driving=False)  # Shadow implementation, not validated motion protection.

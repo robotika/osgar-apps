@@ -86,10 +86,19 @@ def read_events(path):
     return 'legacy_serial', events
 
 
-def build_pose_log(path, calibration, output, config_override=None):
+def legacy_imu_offset(events):
+    """Approximate recording time for device-clock logs made before OSGAR #1105."""
+    for receipt, _, channel, samples in events:
+        if channel == 'orientation_list' and samples:
+            return receipt - samples[-1][0]
+    raise ValueError('No OAK orientation samples in recording')
+
+
+def build_pose_log(path, calibration, output, config_override=None, *, legacy_imu=False):
     settings = settings_from_calibration(calibration)
     settings.update(config_override or {})
     source_mode, events = read_events(path)
+    offset = legacy_imu_offset(events) if legacy_imu else 0.0
     config = dict(version=2, robot=dict(
         modules={'pose': dict(driver='matty.pose3d:MattyPose3D', init=settings)},
         links=[[f'input.{channel}', f'pose.{channel}'] for channel in CHANNELS]))
@@ -103,6 +112,8 @@ def build_pose_log(path, calibration, output, config_override=None):
         node = MattyPose3D(settings, bus)
         for t, _, channel, data in events:
             inputs.time = bus.time = node.time = timedelta(seconds=t)
+            if legacy_imu and channel == 'orientation_list':
+                data = [[s + offset, *rest] for s, *rest in data]
             if channel == 'odometry':
                 inputs.publish_bundle(channel, data)
             else:
@@ -119,6 +130,8 @@ def build_pose_log(path, calibration, output, config_override=None):
             reasons[reason] = reasons.get(reason, 0) + 1
     rms = [v['model_rms_m'] for v in qualities if v['model_rms_m'] is not None]
     report = dict(source=str(path), source_mode=source_mode, calibration=str(calibration), settings=settings,
+                  imu_clock_mode='first_batch_receipt_approximation' if legacy_imu else 'recording_seconds',
+                  imu_time_offset_s=offset,
                   pose_messages=len(qualities), integrated_intervals=sum(v['integrated'] for v in qualities),
                   skipped_inputs=node.skipped, pending_tail_inputs=len(node.pending), reasons=reasons,
                   joint_final=node.model.position.tolist(),
@@ -128,7 +141,6 @@ def build_pose_log(path, calibration, output, config_override=None):
                   limitations=['Shadow only; no motion command outputs',
                                'Joint Z held at zero, not an observed terrain elevation',
                                'Wheel order, rear geometry and front/rear mounts are provisional',
-                               'IMU device-to-host offset estimated once from first batch receipt',
                                'Raw-to-fused axis rotation verified only for reviewed M04 setup',
                                'Housing pose is not a calibrated rectified optical pose',
                                'Lost or rejected intervals create unknown translation, not corrected slip'])
@@ -172,7 +184,7 @@ def render(path, records):
         ax.grid(alpha=.2)
     for ax in [axes[0, 1], *axes[1]]:
         ax.set_xlabel('Input host-log seconds')
-    fig.suptitle(path.parent.name + '\nShadow articulated pose — provisional geometry, approximate clock alignment')
+    fig.suptitle(path.parent.name + '\nShadow articulated pose — provisional geometry')
     fig.savefig(path, dpi=140)
     plt.close(fig)
 
@@ -182,9 +194,11 @@ def main():
     parser.add_argument('logs', nargs='+', type=Path)
     parser.add_argument('--calibration', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--legacy-imu', action='store_true',
+                        help='Estimate the clock offset only for OAK device-time recordings before OSGAR #1105')
     args = parser.parse_args()
     for path in args.logs:
-        report = build_pose_log(path, args.calibration, args.output / path.stem)
+        report = build_pose_log(path, args.calibration, args.output / path.stem, legacy_imu=args.legacy_imu)
         print(f'{path.name}: {report["pose_messages"]} poses, '
               f'joint={report["joint_final"]}, rejected={report["reasons"]}')
 

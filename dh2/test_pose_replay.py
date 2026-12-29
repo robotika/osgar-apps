@@ -6,13 +6,20 @@ from tempfile import TemporaryDirectory
 from osgar.lib.serialize import deserialize, serialize
 from osgar.logger import LogReader, LogWriter, lookup_stream_names
 
-from dh2.pose_replay import ODOMETRY, output_bus, read_events
+from dh2.pose_replay import ODOMETRY, legacy_imu_offset, output_bus, read_events
 from dh2.test_encoder_audit import status_packet, wire
 from matty.pose3d import POSE_MEMBERS, MattyPose3D
 from matty.test_pose3d import config
 
 
 class PoseReplayTest(unittest.TestCase):
+    def test_legacy_offset_uses_last_sample_of_first_nonempty_batch(self):
+        events = [(1, 0, 'rotation', [0, 0, 0]), (1, 0, 'orientation_list', []),
+                  (2, 0, 'orientation_list', [[101.99], [102]]), (3, 0, 'orientation_list', [[102.9]])]
+        self.assertEqual(legacy_imu_offset(events), -100)
+        with self.assertRaises(ValueError):
+            legacy_imu_offset(events[:2])
+
     def test_legacy_serial_preserves_status_order_within_one_read(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / 'serial.log'
@@ -40,7 +47,7 @@ class PoseReplayTest(unittest.TestCase):
                 oak = output_bus(writer, 'oak', ['orientation_list'])
                 oak.register('orientation_list')
                 bus = output_bus(writer, 'pose', POSE_MEMBERS)
-                node = MattyPose3D(dict(config(), imu_time_offset=0), bus)
+                node = MattyPose3D(config(), bus)
                 samples = [[t, 0, 0, 0, 0, 1] for t in (1, 1.1)]
                 for t, distance in [(1, 0), (1.1, 10), (1.1, 20)]:
                     platform.time = bus.time = node.time = timedelta(seconds=t)

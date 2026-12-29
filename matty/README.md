@@ -11,9 +11,9 @@ Inputs:
 | --- | --- |
 | `odometry` | `platform.odometry` bundle with `status` bits, `speed` in mm/s, `joint_angle` as `[centidegrees]` and `wheel_distances` as four cumulative uint16 millimetre readings |
 | `rotation` | `platform.rotation`: ESP32 yaw/pitch/roll in OSGAR centidegrees |
-| `orientation_list` | `oak.orientation_list`: batches of `[device_seconds, accuracy, x, y, z, w]` |
+| `orientation_list` | `oak.orientation_list`: batches of `[recording_seconds, accuracy, x, y, z, w]` |
 
-The locked OSGAR revision `058fe340` includes the Matty driver that publishes
+The locked OSGAR revision `bdec4f12` includes the Matty driver that publishes
 `platform.odometry` ([OSGAR PR #1094](https://github.com/robotika/osgar/pull/1094)).
 The DH2 configuration does not start the pose node.
 
@@ -49,12 +49,14 @@ Required configuration (distances in metres):
   inverse mounting rotation.
 
 Optional settings: `max_gap=0.5` s, `max_wheel_speed=1.5` m/s,
-`max_attitude_gap=0.3` s, `max_rear_age=0.15` s, `imu_time_offset`,
+`max_attitude_gap=0.3` s, `max_rear_age=0.15` s,
 `geometry_id`, `geometry_verified=false`.
 
-OAK device sample times are mapped to host-log seconds by a configured constant
-offset, or approximately by first batch receipt minus its last device timestamp.
-Each sample keeps its individual acquisition time. Front attitude uses SLERP
+With [OSGAR PR #1105](https://github.com/robotika/osgar/pull/1105), OAK v3
+reports each IMU acquisition in seconds since recording start. Use these
+times directly, even when batches arrive late. Compare them with color or
+depth capture times by dividing the frame microseconds by 1,000,000.
+Front attitude uses SLERP
 with bracketing samples; rear attitude is the latest preceding status attitude.
 Pending statuses await a camera bracket. Startup samples without coverage are
 counted as skipped. A nonincreasing OAK acquisition time raises an error requiring

@@ -26,7 +26,7 @@ Agreement cannot establish the distance travelled on the floor.
 ## Build and replay a pose log
 
 ```bash
-uv run --locked python -m dh2.pose_replay \
+uv run --locked python -m dh2.pose_replay --legacy-imu \
   /data/matty/m04-dh2-261102_175816.log \
   /data/matty/m04-dh2-261228_140158.log \
   --calibration /data/matty/m04-dh2-oak-calibration.json \
@@ -34,6 +34,17 @@ uv run --locked python -m dh2.pose_replay \
 uv run --locked python -m osgar.replay \
   /tmp/dh2-poses/m04-dh2-261102_175816/pose.log --module pose
 ```
+
+Both example logs predate [OSGAR #1105](https://github.com/robotika/osgar/pull/1105).
+Use `--legacy-imu` only for recordings with device-clock IMU seconds. This
+option estimates one offset from the first nonempty batch and writes the
+adjusted samples to the derived log. Bundled December 28 logs need it too.
+
+For recordings from the updated OAK v3 driver, omit the flag. The default
+uses acquisition seconds since recording start directly. Process the two
+clock conventions in separate invocations. The sample layout alone cannot
+distinguish them. Regenerate older derived pose logs from the originals
+before strict replay because their inputs and quality fields have changed.
 
 Each directory contains a replayable `pose.log`, `report.json` and
 `pose.png`. The report identifies the input format.
@@ -49,8 +60,8 @@ Each directory contains a replayable `pose.log`, `report.json` and
 
 Both paths use the same [passive node](../../matty/README.md). Its position
 origin is the central joint. Use the bundle's `data_time_us` for alignment
-because waiting for camera IMU samples can delay delivery. The camera clock
-offset is approximate.
+because waiting for camera IMU samples can delay delivery. The report records
+`imu_clock_mode` and `imu_time_offset_s` for the source recording.
 
 ## M04 checks and limitations
 
