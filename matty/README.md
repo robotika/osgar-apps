@@ -103,6 +103,15 @@ Pending statuses await a camera bracket. Startup samples without coverage are
 counted as skipped. A nonincreasing OAK acquisition time raises an error requiring
 a new clock alignment rather than silently treating a camera reboot as motion.
 
+Serial reports can arrive back-to-back. For positive receive intervals
+under 10 ms rejected only for excessive wheel speed, the estimator retries
+the speed check with one nominal 100 ms ESP32 period if every signed wheel
+increment is within 4 mm of the travel implied by reported speed. This
+tolerance covers the 3.1 mm maximum deviation in the M04 threshold tests
+with whole-millimetre counters. Recovered poses carry
+`pose_quality.batched_odometry=true`. Source times and IMU alignment stay
+unchanged. This heuristic cannot recover exact wheel acquisition times.
+
 Encoder faults, preceding encoder faults, power faults, excessive gaps and
 implausible wheel increments reject translation and rebase wheel counters.
 Unknown travel permanently clears `translation_continuous` for that run.

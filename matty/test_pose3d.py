@@ -76,6 +76,33 @@ class GeometryTest(unittest.TestCase):
 
 
 class EstimatorTest(unittest.TestCase):
+    def test_batched_odometry(self):
+        q = quat.identity()
+        for speed, delta in [(140, [14] * 4), (121, [13, 12, 9, 14]), (-142, [-15, -13, -13, -14])]:
+            with self.subTest(speed=speed):
+                model = PoseEstimator(config())
+                model.update(1, [128, speed, 0, [0] * 4], q, q)
+                counters = [d % 65536 for d in delta]
+                result = model.update(1.0004, [128, speed, 0, counters], q, q)
+                self.assertTrue(result['pose_quality']['batched_odometry'])
+                self.assertTrue(result['pose_quality']['translation_continuous'])
+                self.assertAlmostEqual(result['pose3d'][0][0], np.mean(delta) / 1000)
+                final = model.update(1.1, [128, 0, 0, counters], q, q)
+                self.assertEqual(final['pose3d'], result['pose3d'])
+
+    def test_batched_odometry_rejects_faults_and_inconsistent_travel(self):
+        q = quat.identity()
+        for dt, flags, speed, counters in [
+                (0, 128, 140, [14] * 4), (.0004, 0x90, 140, [14] * 4),
+                (.0004, 128, 140, [14, 14, 14, 0]), (.0004, 128, -140, [14] * 4),
+                (.0004, 128, 2000, [200] * 4)]:
+            with self.subTest(dt=dt, flags=flags, speed=speed):
+                model = PoseEstimator(config())
+                model.update(1, [128, speed, 0, [0] * 4], q, q)
+                result = model.update(1 + dt, [flags, speed, 0, counters], q, q)
+                self.assertFalse(result['pose_quality']['integrated'])
+                self.assertFalse(result['pose_quality']['translation_continuous'])
+
     def test_encoder_wrap_fault_rebase_and_continuity(self):
         model = PoseEstimator(config())
         q = quat.identity()

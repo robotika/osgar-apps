@@ -99,9 +99,18 @@ class PoseEstimator:
         rear = unit_quaternion(quat.multiply(self.rear_alignment, rear))
         if self.previous is not None:
             old_time, old_bundle, old_front, old_rear = self.previous
-            delta, reasons = wheel_interval(old_bundle[3], counters, timestamp - old_time,
-                                            old_bundle[0], flags, max_gap=self.max_gap,
-                                            max_wheel_speed=self.max_wheel_speed)
+            dt = timestamp - old_time
+            bounds = dict(max_gap=self.max_gap, max_wheel_speed=self.max_wheel_speed)
+            delta, reasons = wheel_interval(old_bundle[3], counters, dt, old_bundle[0], flags, **bounds)
+            # Serial delivery can bunch consecutive 10 Hz ESP32 reports together.
+            # Only relax the receive-time bound for coherent straight-line travel.
+            period = 0.1
+            if (0 < dt < .01 and reasons == ['encoder_jump_or_reset']
+                    and all(abs(d - speed * period) <= 4 for d in delta)):
+                _, errors = wheel_interval(old_bundle[3], counters, period, old_bundle[0], flags, **bounds)
+                if not errors:
+                    reasons = []
+                    quality['batched_odometry'] = True
             quality['reasons'] = reasons
             if reasons:
                 self.continuous = False  # Unknown travel is not silently declared zero.
