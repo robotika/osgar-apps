@@ -31,8 +31,9 @@ The app waits for the first pose timestamp, platform status and a planar
 pose before issuing the test command. It measures displacement from that
 point with `platform.pose2d`. On a clear path with room to stop, omit the
 overrides for a 1 m forward test at 0.15 m/s. The Go motion timeout is
-12 s. A negative `app.dist` commands reverse. Distance is estimated straight-line
-displacement, even in a turn. There is no depth obstacle avoidance.
+12 s. For 90 cm in reverse use `app.dist=-0.9 app.max_speed=0.15`.
+Distance is estimated straight-line displacement, even in a turn.
+There is no depth obstacle avoidance.
 
 The OAK records H.265 color and left-aligned depth at 10 fps. At 100 Hz,
 five IMU samples span about 40 ms compared with 90 ms for ten. Smaller
@@ -42,6 +43,8 @@ sample rate. Actual delivery depends on scheduling.
 Replay a new recording with `uv run --locked python -m osgar.replay LOG --module pose`.
 Use the same calibration file as the recording. The pose quality geometry
 identifier includes a digest of its contents.
+
+See the [M04 stationary and driving test results](doc/indoor-yaw.md) for the rear heading discrepancy during articulation.
 
 ## Pose inputs and outputs
 
