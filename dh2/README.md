@@ -28,6 +28,9 @@ camera housing poses from recorded odometry bundles, platform rotation and
 OAK orientation data. The [Matty node](../matty/README.md) runs independently
 of the controller. No driving decisions use these estimates.
 
+[Depth projection](doc/depth-projection.md) accumulates capture-time point
+clouds from replayed poses for offline inspection.
+
 ## Interactive recording viewer
 
 From the repository root, open one recording or a sequence in command-line order:
