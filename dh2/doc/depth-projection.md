@@ -92,3 +92,62 @@ the median nearest-neighbour distance improved from 164 to 15 mm over
 +5.1 s to the end. Median nonzero depth in the central 60×60 pixels
 reached 654 mm in the last reverse frame and was still increasing.
 There is no settled endpoint measurement to verify return accuracy.
+
+## M04 bookshelf with a two-second initial pause
+
+On 30 December, 105446 stopped at startup. STOP arrived at +0.103547 s
+and the only command was zero at +0.103919 s. There were no poses.
+All three logs passed strict app and pose replay. Neither drive reported
+bumper contact or lost pose continuity. Both IR settings were zero.
+
+| Run | First pose publication to command | Platform X | Joint X | Depth coverage before command |
+| --- | ---: | ---: | ---: | ---: |
+| 105508 forward | 2.133 s | +514 mm | +500.5 mm | 45% |
+| 105533 reverse | 2.085 s | −511 mm | −497.7 mm | 64% |
+
+Coverage is the fraction of all pixels between 0.3 and 3 m in the last
+frame captured before the command. During the final five pre-command
+frames it increased from 39% to 45% forward and held near 65% in reverse.
+The pause provided useful reference frames in both runs.
+
+Rebuild the poses and project from +5 s for 5 s. Compare each of the
+last five pre-command frames to each of the last five projected frames.
+Across these 25 pairs the median of the near-field alignment distances
+fell from 403 to 109 mm forward and from 408 to 42 mm in reverse.
+The forward reference was sparser and less stable. The logs end near
+the stop commands, so the similar magnitudes of estimated travel cannot
+establish the physical return error.
+
+## Longer approaches and terrain, 30 December 2026
+
+Both M04 logs passed strict app and pose replay. Each commanded 0.15 m/s
+straight ahead. Neither lost translation continuity. The encoder timing
+fallback recovered one interval per run. Times below measure the delay
+between the logged front bumper and the zero command, excluding braking.
+
+| Run | Final joint XY (m) | Front bumper (s) | Command delay (ms) |
+| --- | ---: | ---: | ---: |
+| 110219 | 2.040, 0.009 | 20.076 | 0.29 |
+| 112002 | 5.198, 0.064 | 41.453 | 1.08 |
+
+![Section tilt and loss of depth returns before bumper contact](terrain-contact.png)
+
+In 112002 roll relative to the pre-drive median first exceeded 8° at
+31.91 s in front and 34.32 s at the rear, separated by 0.36 m of estimated
+forward travel. The largest difference in roll changes was 15.2°.
+Mean wheel constraint RMS increased from 0.33 mm at 16–31 s to 1.25 mm
+at 31–40 s. Median world-frame surface disagreement over those windows
+was 18.6 and 19.4 mm respectively, comparing frames ten samples apart
+with at least 100 queries. Overlapping surfaces can agree locally even
+when the planar model misses changes in joint elevation.
+
+For a retrospective visibility check, transform earlier points into the
+last published front pose. Count points 22–34 cm forward of the joint,
+within 18 cm of the centreline and between −5 and +27 cm vertically.
+This region surrounds the nominal bumper. It cannot identify the precise
+contact point. The last frame with at least ten such samples was at
+18.213 s in 110219 (1.86 s before contact, about 26 cm remaining) and
+39.917 s in 112002 (1.54 s, about 21 cm remaining). Returns clustered on
+the right in 110219 and on the left in 112002. At 39.72 s the median
+lateral position was 15.3 cm left. Use both runs to test whether a local
+map retains off-centre obstacles through the close-range blind spot.
