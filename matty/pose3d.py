@@ -89,14 +89,17 @@ class PoseEstimator:
                        origin='central_joint_at_initialization', status_bits=flags,
                        reported_speed_mm_s=speed, joint_angle_cdeg=joint_cdeg,
                        integrated=False, reasons=[], model_rms_m=None)
+        joint = math.radians(joint_cdeg / 100)
         if self.front_alignment is None:
-            # Initial yaw convention only; subsequent orientations use fixed world alignments.
-            joint = math.radians(joint_cdeg / 100)
             self.front_alignment = yaw_rotation(joint / 2 - quat.heading(front))
             self.rear_alignment = yaw_rotation(-joint / 2 - quat.heading(rear))
             self.origin_time = timestamp
         front = unit_quaternion(quat.multiply(self.front_alignment, front))
         rear = unit_quaternion(quat.multiply(self.rear_alignment, rear))
+        # Apply the planar joint constraint about world Z, preserving rear pitch and roll.
+        residual = angle_difference(quat.heading(front) - quat.heading(rear), joint)
+        quality['projected_joint_yaw_residual_deg'] = math.degrees(residual)
+        rear = unit_quaternion(quat.multiply(yaw_rotation(residual), rear))
         if self.previous is not None:
             old_time, old_bundle, old_front, old_rear = self.previous
             dt = timestamp - old_time
@@ -125,9 +128,7 @@ class PoseEstimator:
         else:
             quality['reasons'] = ['initialization']
         self.previous = (timestamp, [flags, speed, joint_cdeg, list(counters)], front, rear)
-        quality.update(translation_continuous=self.continuous, origin_time_s=self.origin_time,
-                       projected_joint_yaw_residual_deg=math.degrees(angle_difference(
-                           quat.heading(front) - quat.heading(rear), math.radians(joint_cdeg / 100))))
+        quality.update(translation_continuous=self.continuous, origin_time_s=self.origin_time)
         position = self.position.tolist()
         housing = self.position + np.asarray(quat.rotate_vector(self.housing_offset.tolist(), front))
         return dict(pose3d=[position, front], rear_pose3d=[position.copy(), rear],

@@ -105,3 +105,36 @@ At +9.481856 s they changed by [−15, −13, −13, −14] mm in 370 µs.
 Each rejection marked translation discontinuous. The reverse rejection
 occurred after the main roll excursion. Investigate delivery timing
 before attributing either rejection to the threshold.
+
+## Rear yaw constraint
+
+Compare merged PR #43 (`4cc55fa`) and the planar joint constraint using
+forced pose replay on the same December 29 inputs. Both include the encoder
+timing fix. Strict replay against the original recordings differs on the
+three timing cases with #43 and on all eleven runs with poses after the
+yaw change. The startup STOP run still emits no poses.
+
+The table uses the last available estimate, including any sample after
+the stop command. RMS is the mean of per-step constraint errors over
+integrated intervals. All values are in millimetres.
+
+| Run | Joint XY, ESP32 yaw | Joint XY, constrained | Mean RMS before → after |
+| --- | ---: | ---: | ---: |
+| 103846 | 0, 1 | 0, 0 | 0.05 → 0.09 |
+| 104057 | −2, −54 | 2, −42 | 0.15 → 0.18 |
+| 104136 | −3, 52 | 0, 42 | 0.08 → 0.09 |
+| 104429 | 993, −28 | 993, −6 | 0.45 → 0.36 |
+| 104500 | 994, −13 | 994, −2 | 0.41 → 0.36 |
+| 104555 | −1002, 1 | −1002, −5 | 0.34 → 0.35 |
+| 104620 | −999, 6 | −999, 3 | 0.32 → 0.35 |
+| 104710 | 799, 345 | 792, 360 | 0.78 → 0.81 |
+| 104750 | 844, 528 | 868, 503 | 0.61 → 0.55 |
+| 105815 | 888, 33 | 890, 1 | 1.03 → 1.20 |
+| 105838 | −897, −17 | −897, 0 | 0.82 → 0.97 |
+
+Both sections retained their pitch and roll to within 1e-10 radians.
+Source times, interval decisions and pre-correction yaw residuals matched.
+The forward runs ended closer to the commanded axis. Reverse results were
+mixed. Both threshold crossings showed increased wheel constraint error
+despite smaller final lateral displacement. Independent position measurements
+are needed to assess physical accuracy, particularly on uneven ground.

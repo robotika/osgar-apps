@@ -124,7 +124,7 @@ def render(path, records):
     for values, label in [(front, 'Front'), (list(zip(times, rear)), 'Rear')]:
         angles = np.degrees(np.unwrap([quat.euler_zyx(v[1])[0] for _, v in values]))
         axes[0, 1].plot(times, angles, label=label)
-    axes[0, 1].set(ylabel='Yaw (degrees)', title='Independent, initially aligned section attitudes')
+    axes[0, 1].set(ylabel='Yaw (degrees)', title='Front yaw and joint-constrained rear yaw')
     axes[0, 1].legend()
     axes[1, 0].plot(times, house[:, 2])
     axes[1, 0].set(ylabel='Housing reference Z (m)', title='Lever arm rotates; joint Z is assumed zero')
