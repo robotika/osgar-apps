@@ -66,8 +66,10 @@ With `--require-oak-imu`, a nonzero exit indicates a capture problem.
 Inspect the issues for missing frames, depth timing metadata, joint angle
 or planar pose, missing or malformed IMU data, nonincreasing timestamps,
 gaps over 100 ms or quaternion norm errors over 0.05. Frame counts do not
-verify image contents. Check the rates separately. The plots use device
-time for the OAK and host log time for platform messages. Receipt timing
+verify image contents. Check the rates separately. The plots show IMU time relative
+to the first sample and platform time relative to log start. OAK v3 now
+records IMU acquisition seconds since log start. Older recordings used
+device seconds (see [pose replay](pose-replay.md)). Receipt timing
 spread does not measure absolute latency.
 
 ## M04 reference recordings

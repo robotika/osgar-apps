@@ -1,0 +1,123 @@
+# Passive Matty pose provider
+
+`matty.pose3d:MattyPose3D` is a reusable shadow node. It publishes estimates and
+quality information, with no motion commands. This first version has planar
+joint translation and separate front/rear 3D attitudes; it is not full terrain
+odometry and is not used by the DH2 controller yet.
+
+## Record a Matty test
+
+[matty-go-cam.json](config/matty-go-cam.json) replaces the former
+Robotem rovně config. Run from the repository root. Check the robot's
+`OSGAR_LOGS_PREFIX` before launch. With `use_robot_calibration` enabled,
+`m04-` selects [M04's factory export](calibration/m04-oak-calibration.json)
+for camera `14442C10116FDAD600`. Selection uses the prefix alone. Verify
+the camera identity separately if swapping hardware. A missing prefix or
+missing file prevents startup. For another robot, capture its own file
+with `python -m dh2.capture_calibration --output matty/calibration/m05-oak-calibration.json`
+(substitute its prefix), then verify the mounting and sensor axes.
+
+**The default run drives forward.** For the first recording use zero
+propulsion with the steering centred. Allow space for the joint to move.
+The app ends on STOP or either bumper, including at startup.
+
+```bash
+uv run --locked python -m osgar.record matty/config/matty-go-cam.json \
+  --duration 30 --params app.max_speed=0 app.steering_deg=0 app.timeout=30
+```
+
+For stationary articulation change `app.steering_deg` to 30 or -30.
+The app waits for the first pose timestamp, platform status and a planar
+pose before issuing the test command. It measures displacement from that
+point with `platform.pose2d`. On a clear path with room to stop, omit the
+overrides for a 1 m forward test at 0.15 m/s. The Go motion timeout is
+12 s. For 90 cm in reverse use `app.dist=-0.9 app.max_speed=0.15`.
+Distance is estimated straight-line displacement, even in a turn.
+There is no depth obstacle avoidance.
+
+The OAK records H.265 color and left-aligned depth at 10 fps. At 100 Hz,
+five IMU samples span about 40 ms compared with 90 ms for ten. Smaller
+batches reduce waiting for a bracketing attitude without changing the
+sample rate. Actual delivery depends on scheduling.
+
+Replay a new recording with `uv run --locked python -m osgar.replay LOG --module pose`.
+Use the same calibration file as the recording. The pose quality geometry
+identifier includes a digest of its contents.
+
+See the [M04 stationary and driving test results](doc/indoor-yaw.md) for the rear heading discrepancy during articulation.
+
+## Pose inputs and outputs
+
+| Input | Meaning |
+| --- | --- |
+| `odometry` | `platform.odometry` bundle with `status` bits, `speed` in mm/s, `joint_angle` as `[centidegrees]` and `wheel_distances` as four cumulative uint16 millimetre readings |
+| `rotation` | `platform.rotation`: ESP32 yaw/pitch/roll in OSGAR centidegrees |
+| `orientation_list` | `oak.orientation_list`: batches of `[recording_seconds, accuracy, x, y, z, w]` |
+
+The locked OSGAR revision `bdec4f12` includes the Matty driver that publishes
+`platform.odometry` ([OSGAR PR #1094](https://github.com/robotika/osgar/pull/1094)).
+The DH2 configuration does not start the pose node.
+
+Each estimate publishes one `pose` bundle. Individual streams remain available.
+The three spatial poses use OSGAR `[xyz, quaternion_xyzw]`.
+
+| Output | Reference |
+| --- | --- |
+| `data_time_us` | Odometry input time in integer microseconds since log start. IMU buffering can delay publication. |
+| `pose3d` | Central joint position, front-section attitude |
+| `rear_pose3d` | Same joint position, rear-section attitude |
+| `housing_pose3d` | Nominal camera housing reference, front-section attitude |
+| `pose_quality` | Source time, timing/geometry provenance, rejected intervals, model disagreement and limitations |
+
+The origin is the joint at the first synchronized sample. Initial front/rear
+yaw is set to ±half the joint angle; subsequent attitudes use fixed initial
+world alignments. Front/rear roll and pitch remain separate. Joint Z stays zero;
+nominal floor Z is −0.13 m for the measured joint height. Housing Z includes its
+rotated lever arm, but does not measure joint heave.
+
+Translation fits four wheel rolling constraints and two axle lateral constraints
+using front/rear yaw and finite axle lever-arm changes. Thus stationary steering
+can move the joint even when mean wheel travel is zero. This is a planar no-slip
+model: constraint RMS reports disagreement, not a complete slip detector.
+
+Supply these values directly or use the robot calibration above (metres).
+
+- `wheel_order`: incoming indices for FL, FR, RL, RR.
+- `front_axle`, `rear_axle`, `track`: positive axle-to-joint distances and track.
+- `housing_offset`: housing reference relative to joint in front forward/left/up.
+- `front_from_fused`, `rear_from_esp`: XYZW rotations mapping each sensor frame
+  into its section body frame. Sensor attitudes are right-multiplied by the
+  inverse mounting rotation.
+
+Optional settings: `max_gap=0.5` s, `max_wheel_speed=1.5` m/s,
+`max_attitude_gap=0.3` s, `max_rear_age=0.15` s,
+`geometry_id`, `geometry_verified=false`.
+
+With [OSGAR PR #1105](https://github.com/robotika/osgar/pull/1105), OAK v3
+reports each IMU acquisition in seconds since recording start. Use these
+times directly, even when batches arrive late. Compare them with color or
+depth capture times by dividing the frame microseconds by 1,000,000.
+Front attitude uses SLERP
+with bracketing samples; rear attitude is the latest preceding status attitude.
+Pending statuses await a camera bracket. Startup samples without coverage are
+counted as skipped. A nonincreasing OAK acquisition time raises an error requiring
+a new clock alignment rather than silently treating a camera reboot as motion.
+
+Serial reports can arrive back-to-back. For positive receive intervals
+under 10 ms rejected only for excessive wheel speed, the estimator retries
+the speed check with one nominal 100 ms ESP32 period if every signed wheel
+increment is within 4 mm of the travel implied by reported speed. This
+tolerance covers the 3.1 mm maximum deviation in the M04 threshold tests
+with whole-millimetre counters. Recovered poses carry
+`pose_quality.batched_odometry=true`. Source times and IMU alignment stay
+unchanged. This heuristic cannot recover exact wheel acquisition times.
+
+Encoder faults, preceding encoder faults, power faults, excessive gaps and
+implausible wheel increments reject translation and rebase wheel counters.
+Unknown travel permanently clears `translation_continuous` for that run.
+All outputs currently carry `usable_for_driving=false`. Geometry verification
+alone does not enable driving. The housing reference is **not** a calibrated
+rectified optical frame.
+
+See [DH2 pose replay](../dh2/doc/pose-replay.md)
+for an example using recorded odometry bundles.

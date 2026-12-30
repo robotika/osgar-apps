@@ -15,7 +15,7 @@ OTHER = ('oak.depth_seq', 'oak.depth_capture_time_us', 'platform.rpy', 'platform
 
 
 def sample_statistics(samples, malformed=0):
-    """Samples are (host receipt time, individual device time, values...)."""
+    """Samples are (host receipt time, individual acquisition time, values...)."""
     if not samples:
         return dict(samples=0, malformed=malformed)
     values = np.asarray(samples, dtype=float)
@@ -23,16 +23,16 @@ def sample_statistics(samples, malformed=0):
     gaps = np.diff(times)
     positive = gaps[gaps > 0]
     span = times[-1] - times[0]
-    # Only variation, not latency: host and device clocks have different epochs.
+    # Only variation, not latency: older logs use device time.
     relative_offset = values[:, 0] - times
     return dict(samples=len(samples), malformed=malformed,
-                first_device_seconds=float(times[0]), last_device_seconds=float(times[-1]),
+                first_sample_seconds=float(times[0]), last_sample_seconds=float(times[-1]),
                 span_seconds=float(span), mean_hz=(len(times) - 1) / span if span > 0 else None,
                 median_period_seconds=float(np.median(positive)) if len(positive) else None,
                 max_gap_seconds=float(positive.max()) if len(positive) else None,
                 nonincreasing_timestamps=int((gaps <= 0).sum()),
                 gaps_over_100ms=int((gaps > 0.1 + 1e-9).sum()),
-                receipt_minus_device_span_seconds=float(np.ptp(relative_offset)))
+                receipt_minus_sample_span_seconds=float(np.ptp(relative_offset)))
 
 
 def read_log(path):
@@ -84,9 +84,9 @@ def read_log(path):
         if summary['malformed']:
             issues.append(f'{n}: malformed/nonfinite samples')
         if summary.get('nonincreasing_timestamps', 0):
-            issues.append(f'{n}: nonincreasing device timestamps')
+            issues.append(f'{n}: nonincreasing IMU timestamps')
         if summary.get('gaps_over_100ms', 0):
-            issues.append(f'{n}: device sample gaps over 100 ms')
+            issues.append(f'{n}: IMU sample gaps over 100 ms')
     orientations = np.asarray(data['oak.orientation_list'])
     if len(orientations):
         norms = np.linalg.norm(orientations[:, 3:7], axis=1)
@@ -109,8 +109,8 @@ def read_log(path):
                   capture_ready=not issues, issues=issues,
                   limitations=['Checks recorded sensor data, not calibrated pose accuracy or hardware safety',
                                'OAK axes are not transformed into the front-body frame',
-                               'Device timestamps and host receipt time have separate clock domains',
-                               'Receipt-minus-device variation is not an absolute latency measurement'])
+                               'Historical IMU samples may use device time',
+                               'Receipt-minus-sample variation is not an absolute latency measurement'])
     return report, data
 
 
@@ -144,7 +144,7 @@ def render(path, report, data):
                              (axes[2, 0], 'oak.gyro_raw_list', 'OAK gyroscope: native driver values')]:
         samples = np.asarray(data[name])
         ax.set_title(title, fontsize=10)
-        ax.set_xlabel('OAK device seconds relative to first IMU sample')
+        ax.set_xlabel('Seconds since first IMU sample')
         if len(samples):
             values = orientation_degrees(samples) if name.endswith('orientation_list') else samples[:, 2:5]
             labels = ['roll', 'pitch', 'yaw'] if name.endswith('orientation_list') else ['x', 'y', 'z']
