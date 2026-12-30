@@ -6,11 +6,9 @@ from datetime import timedelta
 from pathlib import Path
 
 import numpy as np
-from osgar.bundle_replay import BundleReplay, read_header
 from osgar.bus import LogBusHandlerInputsReaderOutputsWriter
 from osgar.lib import quaternion as quat
-from osgar.lib.serialize import deserialize
-from osgar.logger import LogReader, LogWriter, lookup_stream_names
+from osgar.logger import LogReaderEx, LogWriter
 
 from matty.camera import settings_from_calibration
 from matty.pose3d import POSE_MEMBERS, MattyPose3D
@@ -24,16 +22,10 @@ def output_bus(writer, module, members):
 
 
 def read_events(path):
-    names = lookup_stream_names(str(path))
-    with LogReader(str(path)) as log:
-        manifests = read_header(log)
-    if 'platform.odometry' not in manifests:
-        raise ValueError('Pose replay requires a recorded platform.odometry bundle')
-    links = [('platform.rotation', 'pose.rotation'), ('platform.odometry', 'pose.odometry'),
-             ('oak.orientation_list', 'pose.orientation_list')]
-    plan = BundleReplay(names, manifests, 'pose', links, strict=False)
-    with LogReader(str(path)) as log:
-        events = [(t, plan.inputs[key], value) for t, key, value in plan.events(log)]
+    streams = [f"platform.odometry[{','.join(ODOMETRY)}]",
+               'platform.rotation', 'oak.orientation_list']
+    with LogReaderEx(str(path), streams) as log:
+        events = [(t, name.split('.')[1], value) for t, name, value in log]
     if not set(CHANNELS).issubset(channel for _, channel, _ in events):
         raise ValueError('Missing recorded odometry, rotation or camera orientation')
     return events
@@ -72,11 +64,9 @@ def build_pose_log(path, calibration, output, config_override=None, *, legacy_im
             else:
                 inputs.publish(channel, data)
             getattr(node, 'on_' + channel)(data)
-    names = lookup_stream_names(str(log_path))
-    ids = {names.index('pose.' + name) + 1: name for name in POSE_MEMBERS}
-    with LogReader(str(log_path), only_stream_id=list(ids)) as log:
-        records = [(t.total_seconds(), ids[sid], deserialize(raw)) for t, sid, raw in log]
-    qualities = [v for _, n, v in records if n == 'pose_quality']
+    with LogReaderEx(str(log_path), ['pose.pose']) as log:
+        poses = [pose for _, _, pose in log]
+    qualities = [pose['pose_quality'] for pose in poses]
     reasons = {}
     for quality in qualities:
         for reason in quality['reasons']:
@@ -98,31 +88,28 @@ def build_pose_log(path, calibration, output, config_override=None, *, legacy_im
                                'Housing pose is not a calibrated rectified optical pose',
                                'Lost or rejected intervals create unknown translation, not corrected slip'])
     (output / 'report.json').write_text(json.dumps(report, indent=2, allow_nan=False) + '\n')
-    render(output / 'pose.png', records)
+    render(output / 'pose.png', poses)
     return report
 
 
-def render(path, records):
+def render(path, poses):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
 
-    front = [(t, v) for t, n, v in records if n == 'pose3d']
-    rear = [v for _, n, v in records if n == 'rear_pose3d']
-    housing = [v for _, n, v in records if n == 'housing_pose3d']
-    quality = [v for _, n, v in records if n == 'pose_quality']
-    if not front:
+    if not poses:
         raise ValueError('No synchronized pose outputs; inspect clocks and input coverage')
+    quality = [pose['pose_quality'] for pose in poses]
     times = [q['data_time_s'] for q in quality]
     fig, axes = plt.subplots(2, 2, figsize=(12, 8), constrained_layout=True)
-    joint = np.array([v[0] for _, v in front])
-    house = np.array([v[0] for v in housing])
+    joint = np.array([pose['pose3d'][0] for pose in poses])
+    house = np.array([pose['housing_pose3d'][0] for pose in poses])
     axes[0, 0].plot(*joint[:, :2].T, label='Estimated joint')
     axes[0, 0].plot(*house[:, :2].T, label='Nominal housing reference')
     axes[0, 0].set(xlabel='X (m)', ylabel='Y (m)', aspect='equal', title='Planar model, not scene-validated')
     axes[0, 0].legend()
-    for values, label in [(front, 'Front'), (list(zip(times, rear)), 'Rear')]:
-        angles = np.degrees(np.unwrap([quat.euler_zyx(v[1])[0] for _, v in values]))
+    for key, label in [('pose3d', 'Front'), ('rear_pose3d', 'Rear')]:
+        angles = np.degrees(np.unwrap([quat.euler_zyx(pose[key][1])[0] for pose in poses]))
         axes[0, 1].plot(times, angles, label=label)
     axes[0, 1].set(ylabel='Yaw (degrees)', title='Front yaw and joint-constrained rear yaw')
     axes[0, 1].legend()

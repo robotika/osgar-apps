@@ -27,9 +27,12 @@ uv run --locked python -m osgar.record matty/config/matty-go-cam.json \
 ```
 
 For stationary articulation change `app.steering_deg` to 30 or -30.
-The app waits for the first pose timestamp, platform status and a planar
-pose before issuing the test command. It measures displacement from that
-point with `platform.pose2d`. On a clear path with room to stop, omit the
+Keep `app.dist` nonzero even for steering in place. Zero distance skips the command.
+The camera test waits two seconds after the first pose publication to
+record a stationary depth reference. Set `app.initial_pause=0` to skip it.
+The first `platform.pose2d` after the pause with platform status available
+sets the displacement baseline and starts the motion timeout. Include
+startup and pause time in the overall recording duration. On a clear path with room to stop, omit the
 overrides for a 1 m forward test at 0.15 m/s. The Go motion timeout is
 12 s. For 90 cm in reverse use `app.dist=-0.9 app.max_speed=0.15`.
 Distance is estimated straight-line displacement, even in a turn.
@@ -54,7 +57,7 @@ See the [M04 stationary and driving test results](doc/indoor-yaw.md) for the rea
 | `rotation` | `platform.rotation`: ESP32 yaw/pitch/roll in OSGAR centidegrees |
 | `orientation_list` | `oak.orientation_list`: batches of `[recording_seconds, accuracy, x, y, z, w]` |
 
-The locked OSGAR revision `bdec4f12` includes the Matty driver that publishes
+The OSGAR Matty driver publishes
 `platform.odometry` ([OSGAR PR #1094](https://github.com/robotika/osgar/pull/1094)).
 The DH2 configuration does not start the pose node.
 
