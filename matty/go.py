@@ -1,5 +1,7 @@
 """One measured Matty drive with camera pose recording."""
 
+from datetime import timedelta
+
 from osgar.bus import BusShutdownException
 from osgar.go import Go
 
@@ -8,10 +10,12 @@ class MattyGo(Go):
     def __init__(self, config, bus):
         super().__init__(config, bus)
         self.front = self.rear = None
-        self.pose_ready = False
+        self.initial_pause = timedelta(seconds=config.get('initial_pause', 0))
+        self.ready_at = None
 
     def on_pose2d(self, data):
-        if self.pose_ready:
+        if (self.ready_at is not None and self.time >= self.ready_at
+                and None not in (self.emergency_stop, self.front, self.rear)):
             super().on_pose2d(data)
 
     def on_bumpers_front(self, data):
@@ -21,16 +25,16 @@ class MattyGo(Go):
         self.rear = data
 
     def on_data_time_us(self, data):
-        self.pose_ready = True
+        if self.ready_at is None:
+            self.ready_at = self.time + self.initial_pause
 
     def run(self):
         try:
             while True:
-                channel = self.update()
+                self.update()
                 if self.emergency_stop or self.front or self.rear:
                     return
-                if (self.pose_ready and channel == 'pose2d'
-                        and None not in (self.emergency_stop, self.front, self.rear)):
+                if self.start_pose is not None:
                     break
 
             start = self.time

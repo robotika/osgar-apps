@@ -9,7 +9,7 @@
       },
       "app": {
         "driver": "matty.go:MattyGo",
-        "init": {"max_speed": 0.15, "dist": 1.0, "steering_deg": 0, "timeout": 12}
+        "init": {"max_speed": 0.15, "dist": 1.0, "steering_deg": 0, "timeout": 12, "initial_pause": 2}
       },
       "platform": {
         "driver": "osgar.platforms.matty:Matty",

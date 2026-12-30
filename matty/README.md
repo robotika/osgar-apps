@@ -27,9 +27,12 @@ uv run --locked python -m osgar.record matty/config/matty-go-cam.json \
 ```
 
 For stationary articulation change `app.steering_deg` to 30 or -30.
-The app waits for the first pose timestamp, platform status and a planar
-pose before issuing the test command. It measures displacement from that
-point with `platform.pose2d`. On a clear path with room to stop, omit the
+Keep `app.dist` nonzero even for steering in place. Zero distance skips the command.
+The camera test waits two seconds after the first pose publication to
+record a stationary depth reference. Set `app.initial_pause=0` to skip it.
+The first `platform.pose2d` after the pause with platform status available
+sets the displacement baseline and starts the motion timeout. Include
+startup and pause time in the overall recording duration. On a clear path with room to stop, omit the
 overrides for a 1 m forward test at 0.15 m/s. The Go motion timeout is
 12 s. For 90 cm in reverse use `app.dist=-0.9 app.max_speed=0.15`.
 Distance is estimated straight-line displacement, even in a turn.

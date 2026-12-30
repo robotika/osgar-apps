@@ -56,3 +56,39 @@ surface overlap. Occlusions, changing depth coverage and repeated surfaces
 can dominate the result. The stationary turns have sparse near-field
 coverage and poor agreement in both frames. Repeat with a textured corner
 visible throughout the turn before judging rotational accuracy.
+
+## M04 bookshelf, 30 December 2026
+
+All six recordings passed strict app and pose replay. Both IR settings
+were zero. Run 103642 had `app.dist=0` and only issued the final zero
+command. For articulation use zero speed and leave distance nonzero.
+
+The five longer recordings started with the same sparse depth array,
+repeated for 8–9 frames despite distinct capture times. Only about 0.7%
+of sampled pixels were in the 0.3–3 m band. The steering commands began
+around +3.8 s, before useful depth appeared around +4.4 to +4.6 s.
+An early frame can therefore spoil a first/last comparison.
+
+For a separate check, assume the joint started in the same position and
+heading for the three zero-speed runs. Use the last projected frame before
++7.5 s in 103542 as reference. Compare it separately to each of the last
+five frames before +7.5 s in each turn and take the median of those five
+alignment results. No point cloud registration was applied.
+
+| Run | Front yaw at end of window | Camera frame | World frame |
+| --- | ---: | ---: | ---: |
+| 103755 (+30° joint) | +15.1° | 123 mm | 12 mm |
+| 103824 (−30° joint) | −15.0° | 105 mm | 12 mm |
+
+The positive turn had two encoder faults after +9 s, outside this window.
+The comparison supports the settled rotational transform. It does not
+test synchronization through the fast part of the turn.
+
+For 103913 and 103935 platform displacement was +505 and −506 mm along X.
+The forward run started facing books at about 716 mm. A 500 mm approach
+brings that surface inside the observed near limit of about 317 mm.
+Only 15% of the final forward frame had nonzero depth. On reversing,
+the median nearest-neighbour distance improved from 164 to 15 mm over
++5.1 s to the end. Median nonzero depth in the central 60×60 pixels
+reached 654 mm in the last reverse frame and was still increasing.
+There is no settled endpoint measurement to verify return accuracy.
