@@ -71,3 +71,43 @@ In 112002 the moving box also contained six confirmed cells at +31.72 s
 where Matty continued across the terrain. A rule that stops at every
 confirmed cell would interrupt this run early. Evaluate terrain and
 false stops before connecting the map to motion control.
+
+## M03 in low light, 30 December 2026
+
+All three go-cam recordings passed strict app and pose replay. The
+[M03 factory export](../../matty/calibration/m03-oak-calibration.json)
+matches the recorded geometry digest. Both metadata captures confirmed
+left alignment and the same intrinsics in all 40 frames. The chassis
+offsets still assume the M04 mounting geometry.
+
+Both IR settings were zero. Coverage below is the median fraction of
+all depth pixels between 0.3 and 3 m after +5.7 s. Distances are final
+estimated forward coordinates.
+
+| Run | Platform X | Joint X | Coverage | End |
+| --- | ---: | ---: | ---: | --- |
+| 162458 | 1.028 m | 0.947 m | 35.5% | Front bumper |
+| 162623 | 5.013 m | 4.954 m | 17.1% | Distance |
+| 162731 | 1.022 m | 1.014 m | 31.4% | Front bumper |
+
+Both contact boxes were empty of confirmed evidence at the bumper event.
+
+- In 162458, two confirmed cells fell inside the final box retrospectively
+  at +11.2 s. Encoder and power flags interrupted translation and reset
+  the map repeatedly, including an encoder fault at +13.59 s just before
+  contact. Comparing positions across these breaks is approximate.
+- In 162623, two ESP32 power flags at +8.14 and +33.41 s split the map.
+  The low voltage bit was clear.
+- In 162731, translation stayed continuous. Four cells in the box had
+  support counts of 2, 2, 1 and 1, below the five-frame threshold.
+  Front pitch started near −4.9° with the same horizontal camera mount
+  used in all three runs.
+
+These runs are counterexamples to generalizing the M04 contact results.
+
+All seven raw ESP32 packets with `ERROR_POWER` (five in 162458 and two
+in 162623) reported current as 65535 and voltage between 11.000 and
+11.268 V. Matty firmware sets current to −1 when the servo current
+read fails and transmits it as an unsigned 16-bit value. Six events
+occurred while driving. The current estimator rejects both adjacent
+wheel intervals even when the encoder error bit is clear.
