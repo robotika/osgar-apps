@@ -69,10 +69,17 @@ The three spatial poses use OSGAR `[xyz, quaternion_xyzw]`.
 | `housing_pose3d` | Nominal camera housing reference, front-section attitude |
 | `pose_quality` | Source time, timing/geometry provenance, rejected intervals, model disagreement and limitations |
 
-The origin is the joint at the first synchronized sample. Initial front/rear
-yaw is set to ±half the joint angle; subsequent attitudes use fixed initial
-world alignments. Front/rear roll and pitch remain separate. Joint Z stays zero;
-nominal floor Z is −0.13 m for the measured joint height. Housing Z includes its
+The origin is the joint at the first synchronized sample. Initial front and
+rear yaw are ±half the joint angle. The OAK supplies subsequent front yaw.
+Rear yaw equals front yaw minus the measured joint angle, both for the
+published attitude and for wheel integration. This assumes a planar joint.
+The two sections retain independent pitch and roll. On uneven ground the
+joint angle can differ from the difference in horizontal headings.
+
+`pose_quality.projected_joint_yaw_residual_deg` gives the wrapped difference
+between the constrained rear yaw and the initially aligned ESP32 yaw before
+correction. See the [replay comparison](doc/indoor-yaw.md#rear-yaw-constraint).
+Joint Z stays zero. The nominal floor Z is −0.13 m for the measured joint height. Housing Z includes its
 rotated lever arm, but does not measure joint heave.
 
 Translation fits four wheel rolling constraints and two axle lateral constraints

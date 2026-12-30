@@ -126,6 +126,27 @@ class EstimatorTest(unittest.TestCase):
         np.testing.assert_allclose(output['housing_pose3d'][0], [.21, -.16 * math.sin(.3), .16 * math.cos(.3)])
         self.assertFalse(output['pose_quality']['z_observed'])
 
+    def test_rear_yaw_drift_is_measured_but_does_not_move_joint(self):
+        model = PoseEstimator(config())
+        q = quat.identity()
+        bundle = [128, 0, 0, [0] * 4]
+        model.update(1, bundle, q, q)
+        rear = quat.euler_to_quaternion(.3, .15, -.2)
+        out = model.update(1.1, bundle, q, rear)
+        np.testing.assert_allclose(quat.euler_zyx(out['rear_pose3d'][1]), [0, .15, -.2], atol=1e-12)
+        np.testing.assert_allclose(out['pose3d'][0], [0, 0, 0], atol=1e-12)
+        self.assertAlmostEqual(out['pose_quality']['projected_joint_yaw_residual_deg'], math.degrees(-.3))
+
+    def test_joint_constraint_across_yaw_wrap(self):
+        model = PoseEstimator(config())
+        q = quat.identity()
+        model.update(1, [128, 0, 0, [0] * 4], q, q)
+        front = quat.euler_to_quaternion(math.radians(175), 0, 0)
+        rear = quat.euler_to_quaternion(math.radians(-160), 0, 0)
+        out = model.update(1.1, [128, 0, -2000, [0] * 4], front, rear)
+        self.assertAlmostEqual(math.degrees(quat.heading(out['rear_pose3d'][1])), -165)
+        self.assertAlmostEqual(out['pose_quality']['projected_joint_yaw_residual_deg'], -5)
+
     def test_initial_alignment_is_fixed_and_joint_not_added_twice(self):
         model = PoseEstimator(config())
         f = quat.euler_to_quaternion(1, 0, 0)

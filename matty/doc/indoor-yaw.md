@@ -105,3 +105,86 @@ At +9.481856 s they changed by [−15, −13, −13, −14] mm in 370 µs.
 Each rejection marked translation discontinuous. The reverse rejection
 occurred after the main roll excursion. Investigate delivery timing
 before attributing either rejection to the threshold.
+
+## Rear yaw constraint
+
+Compare merged PR #43 (`4cc55fa`) and the planar joint constraint using
+forced pose replay on the same December 29 inputs. Both include the encoder
+timing fix. Strict replay against the original recordings differs on the
+three timing cases with #43 and on all eleven runs with poses after the
+yaw change. The startup STOP run still emits no poses.
+
+The table uses the last available estimate, including any sample after
+the stop command. RMS is the mean of per-step constraint errors over
+integrated intervals. All values are in millimetres.
+
+| Run | Joint XY, ESP32 yaw | Joint XY, constrained | Mean RMS before → after |
+| --- | ---: | ---: | ---: |
+| 103846 | 0, 1 | 0, 0 | 0.05 → 0.09 |
+| 104057 | −2, −54 | 2, −42 | 0.15 → 0.18 |
+| 104136 | −3, 52 | 0, 42 | 0.08 → 0.09 |
+| 104429 | 993, −28 | 993, −6 | 0.45 → 0.36 |
+| 104500 | 994, −13 | 994, −2 | 0.41 → 0.36 |
+| 104555 | −1002, 1 | −1002, −5 | 0.34 → 0.35 |
+| 104620 | −999, 6 | −999, 3 | 0.32 → 0.35 |
+| 104710 | 799, 345 | 792, 360 | 0.78 → 0.81 |
+| 104750 | 844, 528 | 868, 503 | 0.61 → 0.55 |
+| 105815 | 888, 33 | 890, 1 | 1.03 → 1.20 |
+| 105838 | −897, −17 | −897, 0 | 0.82 → 0.97 |
+
+Both sections retained their pitch and roll to within 1e-10 radians.
+Source times, interval decisions and pre-correction yaw residuals matched.
+The forward runs ended closer to the commanded axis. Reverse results were
+mixed. Both threshold crossings showed increased wheel constraint error
+despite smaller final lateral displacement. Independent position measurements
+are needed to assess physical accuracy, particularly on uneven ground.
+
+## Steering corrections and wheel agreement
+
+Zero commanded propulsion leaves the steering controller active. From
++12 s onward each stationary run alternated between two adjacent joint
+readings. Match wheel counters to pose source timestamps. For the last
+column below, repeat the planar fit over the same intervals with rear
+yaw equal to front yaw minus the median joint angle of the settled period.
+This offline comparison deliberately suppresses any real joint motion.
+
+| Run | Joint step | Changes / intervals | Changes with wheel counts | Mean RMS, measured → fixed joint (mm) |
+| --- | ---: | ---: | ---: | ---: |
+| 103846 | 0.09° | 75 / 180 | 2 | 0.0790 → 0.0076 |
+| 104057 | 0.09° | 68 / 180 | 0 | 0.0673 → 0.0012 |
+| 104136 | 0.08° | 66 / 181 | 0 | 0.0612 → 0.0051 |
+
+The two coincidences in 103846 were single millimetre changes on wheel
+four. In all three runs the median and 95th percentile of peak absolute
+OAK gyro component per interval were the same with and without a joint
+change (0.122 and 0.183°/s). A 0.09° rotation about the joint moves an
+axle centre only 0.25 mm at a 160 mm radius. Small steering corrections,
+mechanical play and sensor quantization remain hard to separate.
+
+For a second yaw estimate, sum (rear right − rear left) wheel increments
+over integrated intervals and divide by the nominal 315 mm track. This
+checks cumulative **change** in heading, assuming rolling without slip.
+The same wheels enter the fit, so this is not independent position truth.
+
+| Run | Rear wheels | ESP32 | Front minus joint |
+| --- | ---: | ---: | ---: |
+| 104057 | −16.0° | −24.0° | −15.1° |
+| 104136 | +16.0° | +22.5° | +14.7° |
+| 104429 | +0.4° | −5.0° | −0.2° |
+| 104500 | +0.4° | −3.8° | −0.3° |
+| 104750 | +55.3° | +60.1° | +53.6° |
+| 105815 | −0.2° | +6.9° | +0.1° |
+| 105838 | −0.4° | +1.8° | +0.2° |
+
+The threshold crossings need separate investigation. For each integrated
+step, attribute its RMS to each group of constraints in proportion to
+that group's share of squared residuals, then average the contributions.
+The rear wheel contribution rose from 0.138 to 0.264 mm forward and
+0.141 to 0.352 mm in reverse. The combined lateral contribution changed
+from 0.636 to 0.723 mm forward and 0.393 to 0.380 mm in reverse.
+
+The largest forward joint step (−2.46° at +8.431220 s) coincided with
+the 402 µs report spacing. Front yaw barely changed between those host
+timestamps. The largest reverse step (+2.02° at +8.272692 s) occurred
+outside the short interval. Check sensor timing and terrain effects
+before selecting a joint filter.
