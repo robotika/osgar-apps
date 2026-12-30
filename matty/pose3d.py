@@ -207,17 +207,14 @@ class MattyPose3D(Node):
         self.drain()
 
     def on_odometry(self, data):
-        if isinstance(data, dict):
-            joint, = data['joint_angle']
-            data = [data['status'], data['speed'], joint, data['wheel_distances']]
-        # Older derived logs used a positional odometry message.
-        if len(data) != 4 or len(data[3]) != 4:
-            raise ValueError('odometry must be [status, speed_mm_s, joint_cdeg, [four uint16 distances]]')
-        if any(not isinstance(v, int) or not 0 <= v <= 65535 for v in data[3]):
-            raise ValueError('Encoder readings must be unsigned 16-bit integers')
+        joint, = data['joint_angle']
+        counters = data['wheel_distances']
+        if len(counters) != 4 or any(not isinstance(v, int) or not 0 <= v <= 65535 for v in counters):
+            raise ValueError('Expected four unsigned 16-bit encoder readings')
+        bundle = [data['status'], data['speed'], joint, counters]
         t = self.time.total_seconds()
         rear = self.rear if self.rear and 0 <= t - self.rear[0] <= self.max_rear_age else None
-        self.pending.append((t, data, rear))
+        self.pending.append((t, bundle, rear))
         if len(self.pending) > 200:
             self.pending.popleft()
             self.skipped += 1

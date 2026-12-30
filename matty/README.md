@@ -119,5 +119,5 @@ All outputs currently carry `usable_for_driving=false`. Geometry verification
 alone does not enable driving. The housing reference is **not** a calibrated
 rectified optical frame.
 
-See [DH2 encoder checks and pose replay](../dh2/doc/pose-replay.md)
-for examples using both recorded bundles and historical serial data.
+See [DH2 pose replay](../dh2/doc/pose-replay.md)
+for an example using recorded odometry bundles.

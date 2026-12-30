@@ -1,4 +1,4 @@
-"""Wire-distance validity checks shared by offline audits and pose estimation."""
+"""Matty wheel-distance validity checks for pose estimation."""
 
 from osgar.platforms.matty import RobotStatus
 
