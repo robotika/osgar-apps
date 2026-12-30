@@ -57,7 +57,7 @@ See the [M04 stationary and driving test results](doc/indoor-yaw.md) for the rea
 | `rotation` | `platform.rotation`: ESP32 yaw/pitch/roll in OSGAR centidegrees |
 | `orientation_list` | `oak.orientation_list`: batches of `[recording_seconds, accuracy, x, y, z, w]` |
 
-The locked OSGAR revision `bdec4f12` includes the Matty driver that publishes
+The OSGAR Matty driver publishes
 `platform.odometry` ([OSGAR PR #1094](https://github.com/robotika/osgar/pull/1094)).
 The DH2 configuration does not start the pose node.
 

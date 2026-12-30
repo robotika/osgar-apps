@@ -6,23 +6,10 @@ from bisect import bisect_left
 from pathlib import Path
 
 import numpy as np
-from osgar.bundle_replay import BundleReplay, read_header
 from osgar.lib import quaternion as quat
-from osgar.logger import LogReader, lookup_config, lookup_stream_names
+from osgar.logger import LogReaderEx, lookup_config
 
 from matty.camera import OPTICAL_TO_BODY, settings_from_calibration
-
-
-def bundles(path, name):
-    with LogReader(str(path)) as log:
-        manifests = read_header(log)
-    if name not in manifests:
-        raise ValueError(f'{path} requires a recorded {name} bundle')
-    plan = BundleReplay(lookup_stream_names(str(path)), manifests, 'projection',
-                        [(name, 'projection.input')], strict=False)
-    with LogReader(str(path)) as log:
-        for _, _, data in plan.events(log):
-            yield data
 
 
 class Trajectory:
@@ -78,32 +65,34 @@ def accumulate(path, pose_dir, calibration, start, duration):
     if oak.get('color_depth_alignment'):
         raise ValueError('RGB-aligned depth is unsupported')
     settings = settings_from_calibration(calibration)
-    poses = Trajectory(bundles(pose_dir / 'pose.log', 'pose.pose'), settings['geometry_id'])
+    with LogReaderEx(str(pose_dir / 'pose.log'), ['pose.pose[pose3d,pose_quality,data_time_us]']) as log:
+        poses = Trajectory((pose for _, _, pose in log), settings['geometry_id'])
     k = np.asarray(json.loads(calibration.read_text())['queried']['left_intrinsics_640x400'])
     # Housing centre is midway between the two mono cameras on M04.
     offset = np.asarray(settings['housing_offset']) + [0, .0375, 0]
     points, times, origins, rotations = [], [], [], []
     skipped = 0
     segment = None
-    for frame in bundles(path, 'oak.depth_frame'):
-        t = frame['depth_capture_time_us']
-        if t < start * 1e6:
-            continue
-        if t >= (start + duration) * 1e6:
-            break
-        sample = poses.at(t)
-        if sample is None:
-            skipped += 1
-            continue
-        index, position, orientation = sample
-        if segment is not None and index != segment:
-            raise ValueError(f'Pose discontinuity near {t / 1e6:.3f} s. Select a shorter window')
-        segment = index
-        xyz = project(frame['depth'], k, offset, position, orientation)
-        points.append(xyz.astype(np.float32))
-        times.append(t)
-        rotations.append(quat.rotation_matrix(orientation))
-        origins.append(position + quat.rotate_vector(offset.tolist(), orientation))
+    with LogReaderEx(str(path), ['oak.depth_frame[depth,depth_capture_time_us]']) as log:
+        for _, _, frame in log:
+            t = frame['depth_capture_time_us']
+            if t < start * 1e6:
+                continue
+            if t >= (start + duration) * 1e6:
+                break
+            sample = poses.at(t)
+            if sample is None:
+                skipped += 1
+                continue
+            index, position, orientation = sample
+            if segment is not None and index != segment:
+                raise ValueError(f'Pose discontinuity near {t / 1e6:.3f} s. Select a shorter window')
+            segment = index
+            xyz = project(frame['depth'], k, offset, position, orientation)
+            points.append(xyz.astype(np.float32))
+            times.append(t)
+            rotations.append(quat.rotation_matrix(orientation))
+            origins.append(position + quat.rotate_vector(offset.tolist(), orientation))
     if not any(map(len, points)):
         raise ValueError('No valid depth with synchronized poses in this window')
     print(f'{len(points)} frames, {skipped} without pose, segment {segment}')

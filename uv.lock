@@ -1371,7 +1371,7 @@ wheels = [
 [[package]]
 name = "osgar"
 version = "1.2.0"
-source = { git = "https://github.com/robotika/osgar.git?rev=master#bdec4f12ff0848d8cbe78bb9cb7d6dd54ec42ec8" }
+source = { git = "https://github.com/robotika/osgar.git?rev=master#d03d712ad1f7719257be60b52cd1aeec8868ff76" }
 dependencies = [
     { name = "msgpack" },
     { name = "pyserial" },
