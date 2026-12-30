@@ -1,0 +1,185 @@
+"""Offline Matty depth memory in a translating, odometry-aligned window."""
+
+import argparse
+from bisect import bisect_right
+from pathlib import Path
+
+import numpy as np
+from osgar.lib import quaternion as quat
+from osgar.logger import LogReaderEx
+
+from dh2.depth_projection import project, projection_inputs
+
+MIN_FRAMES = 5
+
+
+class RollingMap:
+    resolution = .05
+    size = 120
+
+    def __init__(self):
+        shape = (self.size, self.size)
+        self.origin = np.zeros(2, dtype=int)
+        self.segment = None
+        self.elevation = np.full(shape, np.nan, dtype=np.float32)
+        self.hits = np.zeros(shape, dtype=np.uint32)
+        self.last = np.full(shape, -1, dtype=np.int64)
+        self.capture_us = None
+
+    def center(self, segment, position):
+        origin = np.floor(np.asarray(position[:2]) / self.resolution).astype(int) - self.size // 2
+        shift = self.origin - origin
+        for grid, empty in ((self.elevation, np.nan), (self.hits, 0), (self.last, -1)):
+            if segment != self.segment or np.any(abs(shift) >= self.size):
+                grid.fill(empty)
+            elif shift.any():
+                grid[:] = np.roll(grid, shift[::-1], axis=(0, 1))
+                for axis, delta in enumerate(shift[::-1]):
+                    if delta:
+                        edge = slice(None, delta) if delta > 0 else slice(delta, None)
+                        grid.swapaxes(axis, 0)[edge] = empty
+        if segment != self.segment:
+            self.capture_us = None
+        self.segment = segment
+        self.origin = origin
+
+    def observe(self, capture_us, xyz):
+        """One vote per cell and capture. Heights are relative to the nominal floor."""
+        if self.capture_us is not None and capture_us <= self.capture_us:
+            return
+        self.capture_us = capture_us
+        cells = np.floor(xyz[:, :2] / self.resolution).astype(int) - self.origin
+        inside = ((cells >= 0) & (cells < self.size)).all(axis=1)
+        x, y = cells[inside].T
+        height = xyz[inside, 2] + .13
+        ids = y * self.size + x
+        # Lowest return in the latest observed frame, including floor and low surfaces.
+        low = np.full(self.size**2, np.inf)
+        np.minimum.at(low, ids, height)
+        seen = np.isfinite(low)
+        self.elevation.flat[seen] = low[seen]
+        candidates = ids[(height >= .08) & (height <= .45)]
+        supported = np.bincount(candidates, minlength=self.size**2) >= 8
+        self.hits.flat[supported] += 1
+        self.last.flat[supported] = capture_us
+
+    def snapshot(self, time_us, pose_us, position, orientation, contact):
+        return dict(time_us=time_us, pose_us=pose_us, segment=self.segment, contact=contact,
+                    origin=self.origin.copy(), position=position, orientation=orientation,
+                    elevation=self.elevation.copy(), hits=self.hits.copy(), last_us=self.last.copy())
+
+
+def bumper_cells(frame):
+    """Confirmed cell centres near the front bumper, expressed in front-section XY."""
+    y, x = np.where(frame['hits'] >= MIN_FRAMES)
+    xy = (np.column_stack((x, y)) + frame['origin'] + .5) * RollingMap.resolution
+    yaw = quat.heading(frame['orientation'])
+    c, s = np.cos(yaw), np.sin(yaw)
+    local = (xy - frame['position'][:2]) @ np.array([[c, -s], [s, c]])
+    keep = (abs(local[:, 0] - .28) <= .06) & (abs(local[:, 1]) <= .18)
+    ages = (frame['time_us'] - frame['last_us'][y[keep], x[keep]]) / 1e6
+    return local[keep], ages
+
+
+def snapshots(path, pose_dir, calibration, period):
+    poses, k, offset = projection_inputs(path, pose_dir, calibration)
+    grid = RollingMap()
+    due = 0
+    pressed = False
+    streams = ['oak.depth_frame[depth,depth_capture_time_us]', 'platform.bumpers_front']
+    with LogReaderEx(str(path), streams) as log:
+        for stamp, name, data in log:
+            if name == 'platform.bumpers_front':
+                rising = data and not pressed
+                pressed = data
+                if not rising:
+                    continue
+                # A stop can end logging before a following IMU bracket arrives.
+                t = round(stamp.total_seconds() * 1e6)
+                i = bisect_right(poses.times, t) - 1
+                if i < 0 or t - poses.times[i] > 300_000:
+                    print(f'No recent pose for bumper at {t / 1e6:.3f} s')
+                    continue
+                segment, position, orientation = poses.samples[i]
+                grid.center(segment, position)
+                yield grid.snapshot(t, poses.times[i], position, orientation, True)
+                continue
+
+            t = data['depth_capture_time_us']
+            sample = poses.at(t)
+            if sample is None:
+                continue
+            segment, position, orientation = sample
+            if segment != grid.segment:
+                due = t
+            grid.center(segment, position)
+            xyz = project(data['depth'], k, offset, position, orientation)
+            grid.observe(t, xyz[np.linalg.norm(xyz - position, axis=1) < 1.5])
+            if t >= due:
+                yield grid.snapshot(t, t, position, orientation, False)
+                due += ((t - due) // period + 1) * period
+
+
+def render(path, frame):
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Polygon
+
+    scale = RollingMap.resolution
+    x, y = frame['origin'] * scale
+    span = RollingMap.size * scale
+    extent = (x, x + span, y, y + span)
+    pos = frame['position'][:2]
+    yaw = quat.heading(frame['orientation'])
+    c, s = np.cos(yaw), np.sin(yaw)
+    rotation = np.array([[c, s], [-s, c]])
+    box = np.array([[.22, -.18], [.34, -.18], [.34, .18], [.22, .18]])
+    fig, axes = plt.subplots(1, 2, figsize=(11, 5), layout='constrained')
+    heights = axes[0].imshow(frame['elevation'], extent=extent, origin='lower',
+                             cmap='terrain', vmin=-.1, vmax=.45, interpolation='nearest')
+    axes[0].set_title('Latest surface minimum')
+    fig.colorbar(heights, ax=axes[0], label='Height above nominal floor (m)', shrink=.75)
+    ages = np.ma.masked_where(frame['hits'] < MIN_FRAMES, (frame['time_us'] - frame['last_us']) / 1e6)
+    memory = axes[1].imshow(ages, extent=extent, origin='lower', cmap='viridis_r',
+                            vmin=0, vmax=5, interpolation='nearest')
+    axes[1].set_title('Obstacle evidence near the front bumper')
+    fig.colorbar(memory, ax=axes[1], label='Age (s)', extend='max', shrink=.75)
+    for ax, radius in zip(axes, (1.6, .65)):
+        ax.set(xlim=pos[0] + np.array([-radius, radius]), ylim=pos[1] + np.array([-radius, radius]),
+               xlabel='Odometry X (m)', ylabel='Odometry Y (m)')
+        ax.set_facecolor('#eeeef1')
+        ax.add_patch(Polygon(box @ rotation + pos, fill=False, ec='crimson', lw=1.5))
+        ax.arrow(*pos, .2*c, .2*s, width=.01, color='#202032', length_includes_head=True)
+    label = 'Front contact' if frame['contact'] else 'Map'
+    fig.suptitle(f"{label} at {frame['time_us']/1e6:.3f} s   /   {len(bumper_cells(frame)[0])} cells in red box")
+    fig.savefig(path, dpi=135)
+    plt.close(fig)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('log', type=Path)
+    parser.add_argument('--poses', type=Path, required=True, help='Matching dh2.pose_replay directory')
+    parser.add_argument('--calibration', type=Path, required=True)
+    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--period', type=float, default=.5, help='Snapshot interval in seconds')
+    args = parser.parse_args()
+    if not 1e-6 <= args.period < np.inf:
+        parser.error('Expected a finite period of at least one microsecond')
+    frames = list(snapshots(args.log, args.poses, args.calibration, round(args.period * 1e6)))
+    if not frames:
+        parser.error('No synchronized map snapshots')
+    args.output.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(args.output / 'map.npz', resolution=RollingMap.resolution,
+                        **{key: np.stack([f[key] for f in frames]) for key in frames[0]})
+    print(f'{len(frames)} snapshots')
+    for i, frame in enumerate(frames):
+        if frame['contact'] or i == len(frames) - 1:
+            xy, ages = bumper_cells(frame)
+            print(f"{frame['time_us']/1e6:.3f} s: {len(xy)} cells near bumper, {sum(ages > .5)} older than 0.5 s")
+            render(args.output / f'map-{i:04d}.png', frame)
+
+
+if __name__ == '__main__':
+    main()
