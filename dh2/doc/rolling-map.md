@@ -219,3 +219,25 @@ These logs were used to select the fit limits. A wider ±16 cm candidate
 band with a ±0.15 grade limit lost the 145819 contact. Validation on new
 runs is needed. A hit at contact does not demonstrate advance warning or
 identify the object. The bridge remains a useful failure case.
+
+### Bridge entrance and open grid (145611)
+
+The colour video shows a transverse wooden log at the entrance. It leaves
+the bottom of the image by about +14 s. Its subsequent motion is unknown.
+The front section pitches sharply around +19 s. Treat the entrance as a
+possible physical obstacle, separate from the later crossing.
+
+From +31 s to the end, all 19 half-second snapshots had confirmed cells
+in the bumper box. To check for stale entrance evidence, collect the
+union of these confirmed cell locations in odometry coordinates. For
+each depth frame after +31 s, count one observation per location with at
+least eight obstacle-height samples in that frame. Across 1,287 such
+observations the median within-cell axial depth was 0.402 m (10th–90th
+percentiles 0.331–0.498 m). Median apparent height was 0.154 m.
+
+This is continuing near-field evidence. For comparison, a horizontal deck
+0.29 m below a level camera would first enter the bottom row at about
+0.56 m axial depth with M03 intrinsics. Repeated grid bars can give
+ambiguous stereo matches, and the openings expose surfaces below the
+deck. The recording cannot confirm individual disparities. Keep this
+run as a stereo reliability test separate from ordinary slope tests.
