@@ -168,3 +168,54 @@ Both M04 indoor contacts retained evidence (10 and 20 cells with tilt).
 
 Use the horizontal default as a control. The bridge and descents need
 a better estimate of the ground ahead before considering motion control.
+
+## Depth-based ground estimate
+
+Pass `--estimate-ground` in place of `--follow-tilt` and use a separate
+output directory. Both modes use the front attitude at capture time.
+The depth fit estimates an additional longitudinal slope ahead of the
+robot. Cross-slope follows the front roll. This is a geometric reference
+for obstacle heights. Traversability also depends on traction, clearance,
+grade limits and the path of all four wheels.
+
+In front coordinates the plane passes through the nominal ground under
+the front axle at X = 0.16 m, Z = −0.13 m. For each frame independently:
+
+1. Take nearby samples at least 70 cm ahead of the joint, within 45 cm
+   of the centreline and less than 8 cm from the tilted nominal floor.
+2. Compute rise over run from the anchor. Keep grades within 0.05 of
+   their median. Require 24 supporting points spanning at least 20 cm
+   both forward and sideways.
+3. Limit the median supporting grade to ±0.10 (10% relative to the body).
+   Use perpendicular distance to that plane for elevation and voting.
+   Without support, use the uncorrected tilt model for this capture.
+
+The NPZ includes scalar `estimate_ground` and per-snapshot `ground_grade`,
+the last fitted correction in m/m, NaN when unavailable. No fit is
+carried across a sparse frame. Previously supported cells retain their
+evidence. The model cannot separate a broad low step from a ramp in
+every case. A crest, suspension motion or wheel slip can also leave
+inconsistent evidence in the grid.
+
+### Replay on the same recordings
+
+| Run | Horizontal | Tilt | Depth fit |
+| --- | ---: | ---: | ---: |
+| 145505 flat reference | 4/74 | 4/74 | 4/74 |
+| 144948 climb | 47/75 | 24/75 | 7/75 |
+| 150120 climb | 55/74 | 14/74 | 5/74 |
+| 145611 bridge | 35/74 | 36/74 | 36/74 |
+| 145305 descent | 1/73 | 13/73 | 6/73 |
+| 145215 descent ending in STOP | 1/68 | 29/68 | 18/68 |
+| All 11 distance completions | 256/816 | 143/816 | 109/816 |
+
+The table counts snapshots with confirmed evidence in the bumper box.
+For outdoor front bumper events, evidence at contact was present in
+9/11, 10/11 and 11/11 cases respectively. Runs 145357, 145819 and
+150008 each had just one confirmed cell with the fit. Both indoor checks
+retained evidence (8 cells in 110219 and 20 in 112002).
+
+These logs were used to select the fit limits. A wider ±16 cm candidate
+band with a ±0.15 grade limit lost the 145819 contact. Validation on new
+runs is needed. A hit at contact does not demonstrate advance warning or
+identify the object. The bridge remains a useful failure case.

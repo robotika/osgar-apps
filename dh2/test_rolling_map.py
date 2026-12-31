@@ -72,3 +72,29 @@ class RollingMapTest(unittest.TestCase):
         self.assertEqual(self.grid.hits.sum(), 1)
         self.grid.observe(2, points, front_pose=(np.zeros(3), q))
         self.assertEqual(self.grid.hits.sum(), 1)
+
+    def test_depth_fit_on_grade_change_with_step(self):
+        for slope in [-.06, .06]:
+            with self.subTest(slope=slope):
+                position = np.array([.3, -.4, 0])
+                q = quat.euler_to_quaternion(.8, -.2, .15)
+                grid = RollingMap(estimate_ground=True)
+                grid.center(1, position)
+                x, y = np.meshgrid(np.linspace(.75, 1.3, 10), np.linspace(-.3, .3, 8))
+                z = -.13 + slope * (x - .16)
+                floor = np.column_stack((x.ravel(), y.ravel(), z.ravel()))
+                step = np.tile([1., 0, slope * .84], (8, 1))
+                points = np.vstack((floor, step)) @ np.asarray(quat.rotation_matrix(q)).T + position
+                grid.observe(1, points, front_pose=(position, q))
+                self.assertAlmostEqual(grid.grade, slope)
+                self.assertEqual(grid.hits.sum(), 1)
+                grid.observe(2, np.empty((0, 3)), front_pose=(position, q))
+                self.assertIsNone(grid.grade)
+                self.assertEqual(grid.hits.sum(), 1)
+
+    def test_sparse_or_narrow_ground_falls_back_to_tilt(self):
+        grid = RollingMap(estimate_ground=True)
+        for t, points in enumerate([np.tile([1., 0, -.1], (30, 1)), np.empty((0, 3))]):
+            grid.observe(t, np.vstack((points, self.points)), front_pose=(np.zeros(3), quat.identity()))
+            self.assertIsNone(grid.grade)
+            self.assertEqual(grid.hits.sum(), t + 1)

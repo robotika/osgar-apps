@@ -11,13 +11,35 @@ from osgar.logger import LogReaderEx
 from dh2.depth_projection import project, projection_inputs
 
 MIN_FRAMES = 5
+JOINT_HEIGHT = .13
+FRONT_AXLE = .16
+MIN_OBSTACLE_HEIGHT = .08
+
+
+def ground_slope(local):
+    """Estimate longitudinal grade relative to the front section, anchored at its axle."""
+    x, y, z = local.T
+    height = z + JOINT_HEIGHT
+    # Keep obstacle-height returns out of the fit and avoid the stereo near limit.
+    candidate = (x >= .7) & (abs(y) <= .45) & (abs(height) < MIN_OBSTACLE_HEIGHT)
+    if candidate.sum() < 24:
+        return None
+    x, y = x[candidate], y[candidate]
+    grades = height[candidate] / (x - FRONT_AXLE)
+    support = abs(grades - np.median(grades)) < .05
+    # A single depth stripe or narrow post cannot establish a ground plane.
+    if support.sum() < 24 or np.ptp(x[support]) < .2 or np.ptp(y[support]) < .2:
+        return None
+    return float(np.clip(np.median(grades[support]), -.10, .10))
 
 
 class RollingMap:
     resolution = .05
     size = 120
 
-    def __init__(self):
+    def __init__(self, *, estimate_ground=False):
+        self.estimate_ground = estimate_ground
+        self.grade = None
         shape = (self.size, self.size)
         self.origin = np.zeros(2, dtype=int)
         self.segment = None
@@ -40,37 +62,45 @@ class RollingMap:
                         grid.swapaxes(axis, 0)[edge] = empty
         if segment != self.segment:
             self.capture_us = None
+            self.grade = None
         self.segment = segment
         self.origin = origin
 
     def observe(self, capture_us, xyz, *, front_pose=None):
-        """One vote per cell and capture. Heights are relative to the nominal floor."""
+        """One vote per cell and capture. Heights are relative to the selected plane."""
         if self.capture_us is not None and capture_us <= self.capture_us:
             return
         self.capture_us = capture_us
         cells = np.floor(xyz[:, :2] / self.resolution).astype(int) - self.origin
         inside = ((cells >= 0) & (cells < self.size)).all(axis=1)
         x, y = cells[inside].T
-        if front_pose is None:
-            height = xyz[inside, 2] + .13
+        if self.estimate_ground:
+            position, orientation = front_pose
+            local = (xyz[inside] - position) @ quat.rotation_matrix(orientation)
+            self.grade = ground_slope(local)
+            slope = self.grade if self.grade is not None else 0.
+            height = (local[:, 2] + JOINT_HEIGHT - slope * (local[:, 0] - FRONT_AXLE)) / np.hypot(1, slope)
+        elif front_pose is None:
+            height = xyz[inside, 2] + JOINT_HEIGHT
         else:
             # The third rotation column is front-section up in odometry coordinates.
             position, orientation = front_pose
             up = np.asarray(quat.rotation_matrix(orientation))[:, 2]
-            height = (xyz[inside] - position) @ up + .13
+            height = (xyz[inside] - position) @ up + JOINT_HEIGHT
         ids = y * self.size + x
         # Lowest return in the latest observed frame, including floor and low surfaces.
         low = np.full(self.size**2, np.inf)
         np.minimum.at(low, ids, height)
         seen = np.isfinite(low)
         self.elevation.flat[seen] = low[seen]
-        candidates = ids[(height >= .08) & (height <= .45)]
+        candidates = ids[(height >= MIN_OBSTACLE_HEIGHT) & (height <= .45)]
         supported = np.bincount(candidates, minlength=self.size**2) >= 8
         self.hits.flat[supported] += 1
         self.last.flat[supported] = capture_us
 
     def snapshot(self, time_us, pose_us, position, orientation, contact):
         return dict(time_us=time_us, pose_us=pose_us, segment=self.segment, contact=contact,
+                    ground_grade=np.nan if self.grade is None else self.grade,
                     origin=self.origin.copy(), position=position, orientation=orientation,
                     elevation=self.elevation.copy(), hits=self.hits.copy(), last_us=self.last.copy())
 
@@ -87,9 +117,9 @@ def bumper_cells(frame):
     return local[keep], ages
 
 
-def snapshots(path, pose_dir, calibration, period, *, follow_tilt=False):
+def snapshots(path, pose_dir, calibration, period, *, follow_tilt=False, estimate_ground=False):
     poses, k, offset = projection_inputs(path, pose_dir, calibration)
-    grid = RollingMap()
+    grid = RollingMap(estimate_ground=estimate_ground)
     due = 0
     pressed = False
     streams = ['oak.depth_frame[depth,depth_capture_time_us]', 'platform.bumpers_front']
@@ -121,7 +151,7 @@ def snapshots(path, pose_dir, calibration, period, *, follow_tilt=False):
             grid.center(segment, position)
             xyz = project(data['depth'], k, offset, position, orientation)
             nearby = xyz[np.linalg.norm(xyz - position, axis=1) < 1.5]
-            grid.observe(t, nearby, front_pose=(position, orientation) if follow_tilt else None)
+            grid.observe(t, nearby, front_pose=(position, orientation) if follow_tilt or estimate_ground else None)
             if t >= due:
                 yield grid.snapshot(t, t, position, orientation, False)
                 due += ((t - due) // period + 1) * period
@@ -146,7 +176,7 @@ def render(path, frame):
     heights = axes[0].imshow(frame['elevation'], extent=extent, origin='lower',
                              cmap='terrain', vmin=-.1, vmax=.45, interpolation='nearest')
     axes[0].set_title('Latest surface minimum')
-    fig.colorbar(heights, ax=axes[0], label='Height above nominal floor (m)', shrink=.75)
+    fig.colorbar(heights, ax=axes[0], label='Height above reference plane (m)', shrink=.75)
     ages = np.ma.masked_where(frame['hits'] < MIN_FRAMES, (frame['time_us'] - frame['last_us']) / 1e6)
     memory = axes[1].imshow(ages, extent=extent, origin='lower', cmap='viridis_r',
                             vmin=0, vmax=5, interpolation='nearest')
@@ -170,18 +200,22 @@ def main():
     parser.add_argument('--poses', type=Path, required=True, help='Matching dh2.pose_replay directory')
     parser.add_argument('--calibration', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--follow-tilt', action='store_true',
-                        help='Measure heights perpendicular to the front section at capture time')
+    model = parser.add_mutually_exclusive_group()
+    model.add_argument('--estimate-ground', action='store_true',
+                       help='Fit the grade ahead from depth relative to the tilted front section')
+    model.add_argument('--follow-tilt', action='store_true',
+                       help='Measure heights perpendicular to the front section at capture time')
     parser.add_argument('--period', type=float, default=.5, help='Snapshot interval in seconds')
     args = parser.parse_args()
     if not 1e-6 <= args.period < np.inf:
         parser.error('Expected a finite period of at least one microsecond')
     frames = list(snapshots(args.log, args.poses, args.calibration, round(args.period * 1e6),
-                            follow_tilt=args.follow_tilt))
+                            follow_tilt=args.follow_tilt, estimate_ground=args.estimate_ground))
     if not frames:
         parser.error('No synchronized map snapshots')
     args.output.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(args.output / 'map.npz', resolution=RollingMap.resolution, follow_tilt=args.follow_tilt,
+    np.savez_compressed(args.output / 'map.npz', resolution=RollingMap.resolution,
+                        follow_tilt=args.follow_tilt, estimate_ground=args.estimate_ground,
                         **{key: np.stack([f[key] for f in frames]) for key in frames[0]})
     occupied = sum(len(bumper_cells(frame)[0]) > 0 for frame in frames)
     print(f'{occupied}/{len(frames)} snapshots with evidence near the bumper')
