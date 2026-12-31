@@ -50,3 +50,25 @@ class RollingMapTest(unittest.TestCase):
         self.grid.observe(1, np.vstack((self.points - [0, 0, .12], self.points + [0, 0, .5])))
         self.assertFalse(self.grid.hits.any())
         self.assertAlmostEqual(self.grid.elevation[65, 60], .01)
+
+    def test_tilted_floor_and_step_keep_odometry_xy(self):
+        position = np.array([.3, -.4, 0])
+        for pitch in (-.35, .35):
+            with self.subTest(pitch=pitch):
+                q = quat.euler_to_quaternion(.7, pitch, .2)
+                grid = RollingMap()
+                grid.center(1, position)
+                for t, height in enumerate([0, .12]):
+                    point = position + quat.rotate_vector([1., .2, height - .13], q)
+                    grid.observe(t, np.tile(point, (8, 1)), front_pose=(position, q))
+                    x, y = np.floor(point[:2] / grid.resolution).astype(int) - grid.origin
+                    self.assertAlmostEqual(grid.elevation[y, x], height)
+                    self.assertEqual(grid.hits[y, x], t)
+
+    def test_uniform_climb_only_triggers_horizontal_model(self):
+        q = quat.euler_to_quaternion(0, -.25, 0)
+        points = np.tile(quat.rotate_vector([1., 0, -.13], q), (8, 1))
+        self.grid.observe(1, points)
+        self.assertEqual(self.grid.hits.sum(), 1)
+        self.grid.observe(2, points, front_pose=(np.zeros(3), q))
+        self.assertEqual(self.grid.hits.sum(), 1)

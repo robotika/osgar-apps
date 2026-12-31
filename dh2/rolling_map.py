@@ -43,7 +43,7 @@ class RollingMap:
         self.segment = segment
         self.origin = origin
 
-    def observe(self, capture_us, xyz):
+    def observe(self, capture_us, xyz, *, front_pose=None):
         """One vote per cell and capture. Heights are relative to the nominal floor."""
         if self.capture_us is not None and capture_us <= self.capture_us:
             return
@@ -51,7 +51,13 @@ class RollingMap:
         cells = np.floor(xyz[:, :2] / self.resolution).astype(int) - self.origin
         inside = ((cells >= 0) & (cells < self.size)).all(axis=1)
         x, y = cells[inside].T
-        height = xyz[inside, 2] + .13
+        if front_pose is None:
+            height = xyz[inside, 2] + .13
+        else:
+            # The third rotation column is front-section up in odometry coordinates.
+            position, orientation = front_pose
+            up = np.asarray(quat.rotation_matrix(orientation))[:, 2]
+            height = (xyz[inside] - position) @ up + .13
         ids = y * self.size + x
         # Lowest return in the latest observed frame, including floor and low surfaces.
         low = np.full(self.size**2, np.inf)
@@ -81,7 +87,7 @@ def bumper_cells(frame):
     return local[keep], ages
 
 
-def snapshots(path, pose_dir, calibration, period):
+def snapshots(path, pose_dir, calibration, period, *, follow_tilt=False):
     poses, k, offset = projection_inputs(path, pose_dir, calibration)
     grid = RollingMap()
     due = 0
@@ -114,7 +120,8 @@ def snapshots(path, pose_dir, calibration, period):
                 due = t
             grid.center(segment, position)
             xyz = project(data['depth'], k, offset, position, orientation)
-            grid.observe(t, xyz[np.linalg.norm(xyz - position, axis=1) < 1.5])
+            nearby = xyz[np.linalg.norm(xyz - position, axis=1) < 1.5]
+            grid.observe(t, nearby, front_pose=(position, orientation) if follow_tilt else None)
             if t >= due:
                 yield grid.snapshot(t, t, position, orientation, False)
                 due += ((t - due) // period + 1) * period
@@ -163,17 +170,21 @@ def main():
     parser.add_argument('--poses', type=Path, required=True, help='Matching dh2.pose_replay directory')
     parser.add_argument('--calibration', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--follow-tilt', action='store_true',
+                        help='Measure heights perpendicular to the front section at capture time')
     parser.add_argument('--period', type=float, default=.5, help='Snapshot interval in seconds')
     args = parser.parse_args()
     if not 1e-6 <= args.period < np.inf:
         parser.error('Expected a finite period of at least one microsecond')
-    frames = list(snapshots(args.log, args.poses, args.calibration, round(args.period * 1e6)))
+    frames = list(snapshots(args.log, args.poses, args.calibration, round(args.period * 1e6),
+                            follow_tilt=args.follow_tilt))
     if not frames:
         parser.error('No synchronized map snapshots')
     args.output.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(args.output / 'map.npz', resolution=RollingMap.resolution,
+    np.savez_compressed(args.output / 'map.npz', resolution=RollingMap.resolution, follow_tilt=args.follow_tilt,
                         **{key: np.stack([f[key] for f in frames]) for key in frames[0]})
-    print(f'{len(frames)} snapshots')
+    occupied = sum(len(bumper_cells(frame)[0]) > 0 for frame in frames)
+    print(f'{occupied}/{len(frames)} snapshots with evidence near the bumper')
     for i, frame in enumerate(frames):
         if frame['contact'] or i == len(frames) - 1:
             xy, ages = bumper_cells(frame)

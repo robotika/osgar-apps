@@ -129,3 +129,42 @@ The 5 m run retained its map throughout, including the closely spaced
 reports at +8.138 s. Encoder errors still interrupted 162458. Both
 bumper boxes remained empty of confirmed cells at contact. Recovered
 wheel travel does not establish physical distance or eliminate slip.
+
+## Experimental terrain comparison
+
+Run the same command with `--follow-tilt` and a separate output directory.
+The default keeps the horizontal reference. The NPZ scalar `follow_tilt`
+records which reference was used.
+
+In tilt mode the assumed ground plane is parallel to the front section
+and 13 cm below the joint along the section's down axis. Measure each
+point's perpendicular height at depth capture time. Both elevation and
+obstacle voting use this height. Grid XY stays in odometry coordinates.
+This models a continuous slope under all visible points. It cannot
+estimate changes of grade ahead, joint elevation or wheel slip. Heights
+from successive views can therefore disagree at a crest or a step.
+
+For the [M03 outdoor runs](m03-outdoor.md), the table counts 0.5 s
+snapshots with at least one confirmed cell in the front bumper box.
+
+| Run | Horizontal | Follow tilt |
+| --- | ---: | ---: |
+| 145505 flat reference | 4/74 | 4/74 |
+| 144948 climb | 47/75 | 24/75 |
+| 150120 climb | 55/74 | 14/74 |
+| 145611 bridge | 35/74 | 36/74 |
+| 145305 descent | 1/73 | 13/73 |
+| 145215 descent ending in STOP | 1/68 | 29/68 |
+
+Across the eleven runs that reached their odometry targets, counts fell
+from 256 to 143 of 816 snapshots. The operator observed wheels spinning
+without traction on several runs. Slip can inflate estimated travel and
+misplace stored obstacles relative to the bumper. The affected intervals
+are unknown, so these counts cannot establish a false-positive rate.
+
+Of eleven outdoor bumper events, nine had evidence with the horizontal
+reference and ten with tilt. Tilt added 144836 and still missed 150008.
+Both M04 indoor contacts retained evidence (10 and 20 cells with tilt).
+
+Use the horizontal default as a control. The bridge and descents need
+a better estimate of the ground ahead before considering motion control.
