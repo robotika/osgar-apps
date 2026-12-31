@@ -57,7 +57,7 @@ def project(depth, k, offset, position, orientation, stride=4):
     return body @ np.asarray(quat.rotation_matrix(orientation)).T + position
 
 
-def accumulate(path, pose_dir, calibration, start, duration):
+def projection_inputs(path, pose_dir, calibration):
     report = json.loads((pose_dir / 'report.json').read_text())
     if Path(report['source']).name != path.name:
         raise ValueError('Pose replay was built from a different recording')
@@ -70,6 +70,11 @@ def accumulate(path, pose_dir, calibration, start, duration):
     k = np.asarray(json.loads(calibration.read_text())['queried']['left_intrinsics_640x400'])
     # Housing centre is midway between the two mono cameras on M04.
     offset = np.asarray(settings['housing_offset']) + [0, .0375, 0]
+    return poses, k, offset
+
+
+def accumulate(path, pose_dir, calibration, start, duration):
+    poses, k, offset = projection_inputs(path, pose_dir, calibration)
     points, times, origins, rotations = [], [], [], []
     skipped = 0
     segment = None

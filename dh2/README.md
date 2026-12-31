@@ -31,6 +31,9 @@ of the controller. No driving decisions use these estimates.
 [Depth projection](doc/depth-projection.md) accumulates capture-time point
 clouds from replayed poses for offline inspection.
 
+The [offline rolling map](doc/rolling-map.md) retains depth evidence near
+the robot and saves periodic and front-contact snapshots.
+
 ## Interactive recording viewer
 
 From the repository root, open one recording or a sequence in command-line order:
