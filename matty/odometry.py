@@ -25,8 +25,7 @@ def wheel_interval(previous, current, dt, previous_flags, flags, *, max_gap=.5, 
         reasons.append('encoder_error')
     if previous_flags & RobotStatus.ERROR_ENCODER.value:
         reasons.append('after_encoder_error')
-    if (flags | previous_flags) & RobotStatus.ERROR_POWER.value:
-        reasons.append('power_error')
+    # ERROR_POWER reports a failed servo current read. Wheel validity has its own flag.
     if dt > 0 and max(abs(x) for x in delta) > max_wheel_speed * 1000 * dt + 2:
         reasons.append('encoder_jump_or_reset')
     return delta, reasons
