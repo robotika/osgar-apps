@@ -80,6 +80,7 @@ matches the recorded geometry digest. Both metadata captures confirmed
 left alignment and the same intrinsics in all 40 frames. The chassis
 offsets still assume the M04 mounting geometry.
 
+The following results use the original estimator at `69a52eb`.
 Both IR settings were zero. Coverage below is the median fraction of
 all depth pixels between 0.3 and 3 m after +5.7 s. Distances are final
 estimated forward coordinates.
@@ -109,5 +110,22 @@ All seven raw ESP32 packets with `ERROR_POWER` (five in 162458 and two
 in 162623) reported current as 65535 and voltage between 11.000 and
 11.268 V. Matty firmware sets current to −1 when the servo current
 read fails and transmits it as an unsigned 16-bit value. Six events
-occurred while driving. The current estimator rejects both adjacent
-wheel intervals even when the encoder error bit is clear.
+occurred while driving. The original estimator rejected both adjacent
+wheel intervals even when the encoder error bit was clear.
+
+### Replay with current read failures treated as diagnostics
+
+Rebuild the M03 pose logs before regenerating the maps. For each run,
+compare the final joint X and the number of continuous pose segments.
+The estimator starts a new segment at each rejected interval.
+
+| Run | Joint X before → after | Segments before → after |
+| --- | ---: | ---: |
+| 162458 | 0.947 → 1.061 m | 19 → 11 |
+| 162623 | 4.954 → 5.014 m | 5 → 1 |
+| 162731 | 1.014 → 1.014 m | 1 → 1 |
+
+The 5 m run retained its map throughout, including the closely spaced
+reports at +8.138 s. Encoder errors still interrupted 162458. Both
+bumper boxes remained empty of confirmed cells at contact. Recovered
+wheel travel does not establish physical distance or eliminate slip.

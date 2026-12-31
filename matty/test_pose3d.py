@@ -5,6 +5,7 @@ from unittest.mock import MagicMock
 
 import numpy as np
 from osgar.lib import quaternion as quat
+from osgar.platforms.matty import RobotStatus
 
 from matty.pose3d import Attitudes, MattyPose3D, PoseEstimator, angle_difference, planar_step
 
@@ -76,6 +77,32 @@ class GeometryTest(unittest.TestCase):
 
 
 class EstimatorTest(unittest.TestCase):
+    def test_current_read_failure_preserves_travel_and_status(self):
+        model = PoseEstimator(config())
+        q = quat.identity()
+        flags = RobotStatus.RUNNING.value | RobotStatus.ERROR_POWER.value
+        model.update(1, [128, 140, 0, [0] * 4], q, q)
+        for t, status, distance in [(1.1, flags, 14), (1.1004, 128, 28)]:
+            out = model.update(t, [status, 140, 0, [distance] * 4], q, q)
+            quality = out['pose_quality']
+            self.assertEqual(quality['status_bits'], status)
+            self.assertTrue(quality['integrated'])
+            self.assertTrue(quality['translation_continuous'])
+            self.assertAlmostEqual(out['pose3d'][0][0], distance / 1000)
+        self.assertTrue(quality['batched_odometry'])
+
+    def test_current_read_failure_does_not_mask_encoder_fault(self):
+        model = PoseEstimator(config())
+        q = quat.identity()
+        flags = RobotStatus.RUNNING.value | RobotStatus.ERROR_POWER.value | RobotStatus.ERROR_ENCODER.value
+        model.update(1, [128, 100, 0, [0] * 4], q, q)
+        for t, status, distance, reason in [(1.1, flags, 10, 'encoder_error'),
+                                            (1.2, 128, 20, 'after_encoder_error')]:
+            out = model.update(t, [status, 100, 0, [distance] * 4], q, q)
+            self.assertEqual(out['pose_quality']['reasons'], [reason])
+            self.assertFalse(out['pose_quality']['integrated'])
+            self.assertEqual(out['pose3d'][0][0], 0)
+
     def test_batched_odometry(self):
         q = quat.identity()
         for speed, delta in [(140, [14] * 4), (121, [13, 12, 9, 14]), (-142, [-15, -13, -13, -14])]:

@@ -122,7 +122,9 @@ with whole-millimetre counters. Recovered poses carry
 `pose_quality.batched_odometry=true`. Source times and IMU alignment stay
 unchanged. This heuristic cannot recover exact wheel acquisition times.
 
-Encoder faults, preceding encoder faults, power faults, excessive gaps and
+`ERROR_POWER` indicates a failed servo current read. It remains visible in
+`pose_quality.status_bits` and does not invalidate wheel travel on its own.
+Encoder faults, preceding encoder faults, excessive gaps and
 implausible wheel increments reject translation and rebase wheel counters.
 Unknown travel permanently clears `translation_continuous` for that run.
 All outputs currently carry `usable_for_driving=false`. Geometry verification
