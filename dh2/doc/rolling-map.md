@@ -129,3 +129,115 @@ The 5 m run retained its map throughout, including the closely spaced
 reports at +8.138 s. Encoder errors still interrupted 162458. Both
 bumper boxes remained empty of confirmed cells at contact. Recovered
 wheel travel does not establish physical distance or eliminate slip.
+
+## Experimental terrain comparison
+
+Run the same command with `--follow-tilt` and a separate output directory.
+The default keeps the horizontal reference. The NPZ scalar `follow_tilt`
+records which reference was used.
+
+In tilt mode the assumed ground plane is parallel to the front section
+and 13 cm below the joint along the section's down axis. Measure each
+point's perpendicular height at depth capture time. Both elevation and
+obstacle voting use this height. Grid XY stays in odometry coordinates.
+This models a continuous slope under all visible points. It cannot
+estimate changes of grade ahead, joint elevation or wheel slip. Heights
+from successive views can therefore disagree at a crest or a step.
+
+For the [M03 outdoor runs](m03-outdoor.md), the table counts 0.5 s
+snapshots with at least one confirmed cell in the front bumper box.
+
+| Run | Horizontal | Follow tilt |
+| --- | ---: | ---: |
+| 145505 flat reference | 4/74 | 4/74 |
+| 144948 climb | 47/75 | 24/75 |
+| 150120 climb | 55/74 | 14/74 |
+| 145611 bridge | 35/74 | 36/74 |
+| 145305 descent | 1/73 | 13/73 |
+| 145215 descent ending in STOP | 1/68 | 29/68 |
+
+Across the eleven runs that reached their odometry targets, counts fell
+from 256 to 143 of 816 snapshots. The operator observed wheels spinning
+without traction on several runs. Slip can inflate estimated travel and
+misplace stored obstacles relative to the bumper. The affected intervals
+are unknown, so these counts cannot establish a false-positive rate.
+
+Of eleven outdoor bumper events, nine had evidence with the horizontal
+reference and ten with tilt. Tilt added 144836 and still missed 150008.
+Both M04 indoor contacts retained evidence (10 and 20 cells with tilt).
+
+Use the horizontal default as a control. The bridge and descents need
+a better estimate of the ground ahead before considering motion control.
+
+## Depth-based ground estimate
+
+Pass `--estimate-ground` in place of `--follow-tilt` and use a separate
+output directory. Both modes use the front attitude at capture time.
+The depth fit estimates an additional longitudinal slope ahead of the
+robot. Cross-slope follows the front roll. This is a geometric reference
+for obstacle heights. Traversability also depends on traction, clearance,
+grade limits and the path of all four wheels.
+
+In front coordinates the plane passes through the nominal ground under
+the front axle at X = 0.16 m, Z = −0.13 m. For each frame independently:
+
+1. Take nearby samples at least 70 cm ahead of the joint, within 45 cm
+   of the centreline and less than 8 cm from the tilted nominal floor.
+2. Compute rise over run from the anchor. Keep grades within 0.05 of
+   their median. Require 24 supporting points spanning at least 20 cm
+   both forward and sideways.
+3. Limit the median supporting grade to ±0.10 (10% relative to the body).
+   Use perpendicular distance to that plane for elevation and voting.
+   Without support, use the uncorrected tilt model for this capture.
+
+The NPZ includes scalar `estimate_ground` and per-snapshot `ground_grade`,
+the last fitted correction in m/m, NaN when unavailable. No fit is
+carried across a sparse frame. Previously supported cells retain their
+evidence. The model cannot separate a broad low step from a ramp in
+every case. A crest, suspension motion or wheel slip can also leave
+inconsistent evidence in the grid.
+
+### Replay on the same recordings
+
+| Run | Horizontal | Tilt | Depth fit |
+| --- | ---: | ---: | ---: |
+| 145505 flat reference | 4/74 | 4/74 | 4/74 |
+| 144948 climb | 47/75 | 24/75 | 7/75 |
+| 150120 climb | 55/74 | 14/74 | 5/74 |
+| 145611 bridge | 35/74 | 36/74 | 36/74 |
+| 145305 descent | 1/73 | 13/73 | 6/73 |
+| 145215 descent ending in STOP | 1/68 | 29/68 | 18/68 |
+| All 11 distance completions | 256/816 | 143/816 | 109/816 |
+
+The table counts snapshots with confirmed evidence in the bumper box.
+For outdoor front bumper events, evidence at contact was present in
+9/11, 10/11 and 11/11 cases respectively. Runs 145357, 145819 and
+150008 each had just one confirmed cell with the fit. Both indoor checks
+retained evidence (8 cells in 110219 and 20 in 112002).
+
+These logs were used to select the fit limits. A wider ±16 cm candidate
+band with a ±0.15 grade limit lost the 145819 contact. Validation on new
+runs is needed. A hit at contact does not demonstrate advance warning or
+identify the object. The bridge remains a useful failure case.
+
+### Bridge entrance and open grid (145611)
+
+The colour video shows a transverse wooden log at the entrance. It leaves
+the bottom of the image by about +14 s. Its subsequent motion is unknown.
+The front section pitches sharply around +19 s. Treat the entrance as a
+possible physical obstacle, separate from the later crossing.
+
+From +31 s to the end, all 19 half-second snapshots had confirmed cells
+in the bumper box. To check for stale entrance evidence, collect the
+union of these confirmed cell locations in odometry coordinates. For
+each depth frame after +31 s, count one observation per location with at
+least eight obstacle-height samples in that frame. Across 1,287 such
+observations the median within-cell axial depth was 0.402 m (10th–90th
+percentiles 0.331–0.498 m). Median apparent height was 0.154 m.
+
+This is continuing near-field evidence. For comparison, a horizontal deck
+0.29 m below a level camera would first enter the bottom row at about
+0.56 m axial depth with M03 intrinsics. Repeated grid bars can give
+ambiguous stereo matches, and the openings expose surfaces below the
+deck. The recording cannot confirm individual disparities. Keep this
+run as a stereo reliability test separate from ordinary slope tests.
