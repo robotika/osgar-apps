@@ -26,6 +26,9 @@ uv run --locked python -m osgar.record matty/config/matty-go-cam.json \
   --duration 30 --params app.max_speed=0 app.steering_deg=0 app.timeout=30
 ```
 
+The same run records a passive [rolling map](../dh2/doc/rolling-map.md#live-recording)
+from depth and front poses. The map has no link to the motion controller.
+
 For stationary articulation change `app.steering_deg` to 30 or -30.
 Keep `app.dist` nonzero even for steering in place. Zero distance skips the command.
 The camera test waits two seconds after the first pose publication to

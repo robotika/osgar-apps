@@ -1,4 +1,4 @@
-"""Offline Matty depth memory in a translating, odometry-aligned window."""
+"""Matty depth memory in a translating, odometry-aligned window."""
 
 import argparse
 from bisect import bisect_right
@@ -47,6 +47,7 @@ class RollingMap:
         self.hits = np.zeros(shape, dtype=np.uint32)
         self.last = np.full(shape, -1, dtype=np.int64)
         self.capture_us = None
+        self.due = 0
 
     def center(self, segment, position):
         origin = np.floor(np.asarray(position[:2]) / self.resolution).astype(int) - self.size // 2
@@ -98,6 +99,22 @@ class RollingMap:
         self.hits.flat[supported] += 1
         self.last.flat[supported] = capture_us
 
+    def update_depth(self, t, depth, sample, k, offset, period, *, follow_tilt=False):
+        segment, position, orientation = sample
+        if segment != self.segment:
+            self.due = t
+        elif self.capture_us is not None and t <= self.capture_us:
+            return None
+        self.center(segment, position)
+        xyz = project(depth, k, offset, position, orientation)
+        nearby = xyz[np.linalg.norm(xyz - position, axis=1) < 1.5]
+        front = (position, orientation) if follow_tilt or self.estimate_ground else None
+        self.observe(t, nearby, front_pose=front)
+        if t >= self.due:
+            self.due += ((t - self.due) // period + 1) * period
+            return self.snapshot(t, t, position, orientation, False)
+        return None
+
     def snapshot(self, time_us, pose_us, position, orientation, contact):
         return dict(time_us=time_us, pose_us=pose_us, segment=self.segment, contact=contact,
                     ground_grade=np.nan if self.grade is None else self.grade,
@@ -120,7 +137,6 @@ def bumper_cells(frame):
 def snapshots(path, pose_dir, calibration, period, *, follow_tilt=False, estimate_ground=False):
     poses, k, offset = projection_inputs(path, pose_dir, calibration)
     grid = RollingMap(estimate_ground=estimate_ground)
-    due = 0
     pressed = False
     streams = ['oak.depth_frame[depth,depth_capture_time_us]', 'platform.bumpers_front']
     with LogReaderEx(str(path), streams) as log:
@@ -145,16 +161,9 @@ def snapshots(path, pose_dir, calibration, period, *, follow_tilt=False, estimat
             sample = poses.at(t)
             if sample is None:
                 continue
-            segment, position, orientation = sample
-            if segment != grid.segment:
-                due = t
-            grid.center(segment, position)
-            xyz = project(data['depth'], k, offset, position, orientation)
-            nearby = xyz[np.linalg.norm(xyz - position, axis=1) < 1.5]
-            grid.observe(t, nearby, front_pose=(position, orientation) if follow_tilt or estimate_ground else None)
-            if t >= due:
-                yield grid.snapshot(t, t, position, orientation, False)
-                due += ((t - due) // period + 1) * period
+            frame = grid.update_depth(t, data['depth'], sample, k, offset, period, follow_tilt=follow_tilt)
+            if frame is not None:
+                yield frame
 
 
 def render(path, frame):

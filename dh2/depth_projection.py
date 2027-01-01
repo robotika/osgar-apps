@@ -16,19 +16,23 @@ class Trajectory:
     def __init__(self, poses, geometry_id):
         self.times = []
         self.samples = []
-        segment = 0
+        self.geometry_id = geometry_id
+        self.segment = 0
         for pose in poses:
-            quality = pose['pose_quality']
-            if quality['geometry_id'] != geometry_id:
-                raise ValueError('Pose geometry does not match camera calibration')
-            t = pose['data_time_us']
-            if self.times and t <= self.times[-1]:
-                raise ValueError('Expected increasing pose source times')
-            if not quality['integrated'] or (self.times and t - self.times[-1] > 300_000):
-                segment += 1
-            xyz, orientation = pose['pose3d']
-            self.times.append(t)
-            self.samples.append((segment, np.asarray(xyz), orientation))
+            self.add(pose)
+
+    def add(self, pose):
+        quality = pose['pose_quality']
+        if quality['geometry_id'] != self.geometry_id:
+            raise ValueError('Pose geometry does not match camera calibration')
+        t = pose['data_time_us']
+        if self.times and t <= self.times[-1]:
+            raise ValueError('Expected increasing pose source times')
+        if not quality['integrated'] or (self.times and t - self.times[-1] > 300_000):
+            self.segment += 1
+        xyz, orientation = pose['pose3d']
+        self.times.append(t)
+        self.samples.append((self.segment, np.asarray(xyz), orientation))
 
     def at(self, t):
         i = bisect_left(self.times, t)
@@ -57,6 +61,14 @@ def project(depth, k, offset, position, orientation, stride=4):
     return body @ np.asarray(quat.rotation_matrix(orientation)).T + position
 
 
+def projection_geometry(calibration):
+    settings = settings_from_calibration(calibration)
+    k = np.asarray(json.loads(calibration.read_text())['queried']['left_intrinsics_640x400'])
+    # Housing centre is midway between the two mono cameras on M04.
+    offset = np.asarray(settings['housing_offset']) + [0, .0375, 0]
+    return settings['geometry_id'], k, offset
+
+
 def projection_inputs(path, pose_dir, calibration):
     report = json.loads((pose_dir / 'report.json').read_text())
     if Path(report['source']).name != path.name:
@@ -64,12 +76,9 @@ def projection_inputs(path, pose_dir, calibration):
     oak = lookup_config(str(path))['robot']['modules']['oak']['init']
     if oak.get('color_depth_alignment'):
         raise ValueError('RGB-aligned depth is unsupported')
-    settings = settings_from_calibration(calibration)
+    geometry_id, k, offset = projection_geometry(calibration)
     with LogReaderEx(str(pose_dir / 'pose.log'), ['pose.pose[pose3d,pose_quality,data_time_us]']) as log:
-        poses = Trajectory((pose for _, _, pose in log), settings['geometry_id'])
-    k = np.asarray(json.loads(calibration.read_text())['queried']['left_intrinsics_640x400'])
-    # Housing centre is midway between the two mono cameras on M04.
-    offset = np.asarray(settings['housing_offset']) + [0, .0375, 0]
+        poses = Trajectory((pose for _, _, pose in log), geometry_id)
     return poses, k, offset
 
 

@@ -30,10 +30,14 @@ def settings_from_calibration(path):
                             'nominal-front-mount-firmware-wheel-order-planar-v1')
 
 
-def robot_calibration(prefix):
+def robot_calibration_path(prefix):
     if not isinstance(prefix, str) or not re.fullmatch(r'm[0-9]+-', prefix):
         raise ValueError('Set OSGAR_LOGS_PREFIX to the robot ID including the trailing dash, e.g. m04-')
     path = Path(__file__).parent / 'calibration' / (prefix + 'oak-calibration.json')
     if not path.is_file():
         raise FileNotFoundError(f'No OAK calibration for {prefix} at {path}')
-    return settings_from_calibration(path)
+    return path
+
+
+def robot_calibration(prefix):
+    return settings_from_calibration(robot_calibration_path(prefix))

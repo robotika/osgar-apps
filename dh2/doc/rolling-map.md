@@ -241,3 +241,46 @@ This is continuing near-field evidence. For comparison, a horizontal deck
 ambiguous stereo matches, and the openings expose surfaces below the
 deck. The recording cannot confirm individual disparities. Keep this
 run as a stereo reliability test separate from ordinary slope tests.
+
+## Live recording
+
+The [Matty camera test](../../matty/README.md#record-a-matty-test) runs
+`dh2.map_node:MapNode` in parallel with the drive app. Start with the
+zero-propulsion command there. The app ignores the map. This configuration
+uses left-aligned 640 × 400 depth and enables experimental ground estimation.
+Setting `mapping.estimate_ground=False` selects the level plane.
+
+The node uses capture time and waits for an exact or bracketing front pose.
+It keeps 32 poses and at most 10 pending images. It skips stale or duplicate
+captures and never interpolates across pose interruptions. Each new segment
+starts with an empty map. The first synchronized frame and the first frame
+at or after each subsequent interval publish `mapping.snapshot`.
+Set `mapping.period` in seconds (default 0.5). No new synchronized depth
+means no publication. Extra bumper snapshots remain an offline feature.
+
+The bundle holds metadata (capture time in µs, segment, cell resolution in
+metres, lower-left origin in grid cells, interpolated front pose and optional
+grade) and three compressed arrays indexed by row Y and column X.
+`elevation_mm` uses −32768 for unknown cells. `hits` counts supporting frames
+and `last_us` gives the last supporting capture time, or −1 for no evidence.
+
+Check strict replay and render the last logged snapshot with the plotting
+dependencies installed. Set `log` to a new recording containing the node.
+
+```bash
+uv run --locked python -m osgar.replay "$log" --module mapping
+uv run --locked python - "$log" <<'PY'
+import sys
+from osgar.logger import LogReaderEx
+from dh2.map_node import unpack_snapshot
+from dh2.rolling_map import render
+
+last = None
+with LogReaderEx(sys.argv[1], ['mapping.snapshot']) as reader:
+    for _, _, last in reader:
+        pass
+if last is None:
+    raise SystemExit('No synchronized snapshots')
+render('last-map.png', unpack_snapshot(last))
+PY
+```
