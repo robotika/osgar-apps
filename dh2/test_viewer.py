@@ -113,12 +113,31 @@ class ViewerTest(unittest.TestCase):
             image = layout(recording, frame, paused=True)
             self.assertEqual(image.shape, (720, 1280, 3))
 
+    def test_left_video_fallback_and_color_preference(self):
+        with Recording(self.path) as source:
+            packets = [(sec, source.log[index][2]) for sec, index in source.rows['oak.color']]
+        for rgb in (False, True):
+            path = Path(self.directory.name) / f'stereo-{rgb}.log'
+            with LogWriter(filename=str(path)) as log:
+                left = log.register('oak.left_im')
+                color = log.register('oak.color')
+                for sec, raw in packets:
+                    log.write(left, raw, dt=datetime.timedelta(seconds=sec))
+                    if rgb:
+                        log.write(color, raw, dt=datetime.timedelta(seconds=sec + .01))
+            with Recording(path) as recording:
+                self.assertEqual(recording.video, 'oak.color' if rgb else 'oak.left_im')
+                self.assertAlmostEqual(recording.duration, 2.11 if rgb else 2.1)
+                frame = next(recording.frames(1.7))
+                self.assertAlmostEqual(frame[0], 1.71 if rgb else 1.7)
+                self.assertEqual(layout(recording, frame).shape, (720, 1280, 3))
+
     def test_camera_free_log_has_clear_error(self):
         path = Path(self.directory.name) / 'stop.log'
         with LogWriter(filename=str(path)) as log:
             stream = log.register('platform.emergency_stop')
             log.write(stream, serialize(True))
-        with self.assertRaisesRegex(ValueError, 'no HEVC color keyframes'):
+        with self.assertRaisesRegex(ValueError, 'no HEVC keyframes'):
             with Recording(path):
                 pass
 
