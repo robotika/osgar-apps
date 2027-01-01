@@ -284,3 +284,75 @@ if last is None:
 render('last-map.png', unpack_snapshot(last))
 PY
 ```
+
+## M03 night runs, 2027-01-01
+
+Strict replay of mapping passed for all four logs. The map was passive.
+Here a positive means a periodic snapshot with at least one confirmed
+cell in the bumper box. Only the clear drive is a moving negative control.
+
+| Run | Scene | Recorded positives | Offline 8–15 cm band |
+| --- | --- | ---: | ---: |
+| 172423 | Stationary indoors | 0/53 | 0/53 |
+| 172942 | Clear 5 m drive | 61/73 | 0/73 |
+| 172855 | House corner, no bumper signal | 38/47 | 16/47 |
+| 173049 | Low obstacle, front bumper at 18.014 s | 18/29 | 4/29 |
+
+For 172942, trace each confirmed bumper cell back to the captures that
+voted for it, up to its last appearance in the box. Count each cell and
+capture pair once. Across 276 distinct cells and 2,234 votes, the median
+of per-vote median axial depths was 0.685 m. Apparent height above the
+estimated ground was 0.227 m (10th–90th percentiles 0.188–0.395 m).
+Across confirmed cell appearances the median age of the last vote was
+3.50 s. The map carries earlier apparent obstacles into the blind area.
+
+At +8 and +16 s the left image shows a clear path with a strong projected
+dot pattern. Depth shows broken patches at short range near the image
+centre. Repeated stereo mismatches are plausible. The recordings do not
+isolate the effect of the projector. A useful control would repeat the same
+clear route with the flood unchanged and only the projector disabled.
+
+For the offline comparison, replay the same poses and depth, changing
+only the upper bound in RollingMap.observe's candidate mask from .45 to
+.15 m. Apply the mask before counting eight points per cell per capture.
+Keep five captures, the original ground fit and the original snapshot times.
+Narrowing the band can only remove votes. On the clear run, upper bounds
+of 12, 15 and 18 cm all gave zero positives, while 20 cm gave 30/73.
+
+At 15 cm the corner had three confirmed cells at +17.33 s, just before
+the load increased. The low obstacle had seven at +17.84 s, only about
+0.17 s before bumper activation. Both runs also had isolated early hits.
+On the daytime bridge (261231_145611), 33/74 snapshots still had evidence
+with the narrower band, compared with 36/74 originally.
+
+Keep the full height range for review. A separate count of cells with
+low support could help distinguish these cases. A hard upper cutoff can
+hide obstacles with an unseen base. The bumper box measures retained
+evidence too late to establish a safe stopping distance.
+
+### Checking the recorded stereo pairs
+
+All 752 left/right/depth triplets in the three moving runs paired by
+sequence number. The largest capture timestamp spread was 21 µs. The
+mono streams branch off before stereo processing, so rectify the decoded
+images first. H.265 can blur dots and edges. Compression of the saved
+video cannot cause errors in the separately computed onboard depth.
+
+For a spot check, rectify both 640 × 400 grayscale views with OpenCV,
+using M03 EEPROM intrinsics scaled by half, distortion coefficients and
+rectification rotations, with queried left intrinsics as the common output
+matrix. Compare 21 × 21 patches using TM_CCOEFF_NORMED over disparities
+0–95 px and vertical offsets ±2 px. Sample every fourth pixel from each
+region's upper left, keeping logged depths strictly between 350 and 850 mm.
+Count agreement when the best match is within 2 px of round(30100 / depth_mm).
+
+| Run | Sequences | Region [x0,x1) × [y0,y1) | Agreement |
+| --- | --- | --- | ---: |
+| Clear path 172942 | 125–134 | [320,455) × [210,270) | 0/458 |
+| Obstacle 173049 | 115–124 | [220,370) × [310,380) | 2931/3371 |
+
+In sequence 125 the median disparity implied by onboard depth was 46 px,
+versus 11 px from patch matching. In obstacle sequence 115 both medians
+were 59 px. These are selected regions with overlapping patches and
+approximate rectification. They support a stereo mismatch hypothesis,
+but cannot establish ground truth or the cause of the mismatch.
