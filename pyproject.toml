@@ -9,7 +9,7 @@ requires-python = ">=3.9"
 dependencies = [
     "av>=15.1.0",
     "bitstring>=4.3.1",
-    "depthai>=3.5.0",
+    "depthai==3.6.1",
     "librosa>=0.10.0",
     "matplotlib>=3.8.4",
     "numpy==1.22.0",
@@ -21,6 +21,9 @@ dependencies = [
     "shapely==2.0.1",
     "speechrecognition==3.14.3",
 ]
+
+[project.optional-dependencies]
+lidarview = ["pygame>=2.6.1"]
 
 [build-system]
 requires = ["uv_build>=0.9.8,<0.13.0"]
