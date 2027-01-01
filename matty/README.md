@@ -41,7 +41,7 @@ overrides for a 1 m forward test at 0.15 m/s. The Go motion timeout is
 Distance is estimated straight-line displacement, even in a turn.
 There is no depth obstacle avoidance.
 
-The OAK records H.265 color and left-aligned depth at 10 fps. At 100 Hz,
+By default the OAK records H.265 color and left-aligned depth at 10 fps. At 100 Hz,
 five IMU samples span about 40 ms compared with 90 ms for ten. Smaller
 batches reduce waiting for a bracketing attitude without changing the
 sample rate. Actual delivery depends on scheduling.
@@ -51,6 +51,23 @@ Use the same calibration file as the recording. The pose quality geometry
 identifier includes a digest of its contents.
 
 See the [M04 stationary and driving test results](doc/indoor-yaw.md) for the rear heading discrepancy during articulation.
+
+## Night recording
+
+Load [matty-night.json](config/matty-night.json) **after** the camera test
+config. This overlay disables RGB and records both 640 × 400 mono views
+(`oak.left_im` and `oak.right_im`) in H.265. Depth, IMU, pose, mapping and
+drive settings stay unchanged. Start with a stationary recording.
+
+```bash
+uv run --locked python -m osgar.record matty/config/matty-go-cam.json matty/config/matty-night.json \
+  --duration 30 --params app.max_speed=0 app.steering_deg=0 app.timeout=30
+```
+
+The locked DepthAI 3 driver passes both `*_current` values directly to
+intensity controls on a 0–1 scale. Start with 0.33 IR flood and 0.5 laser
+dot projector. To compare depth with flood alone, repeat the same command
+with `oak.laser_projector_current=0` appended to the parameters.
 
 ## Pose inputs and outputs
 
