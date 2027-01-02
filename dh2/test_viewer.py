@@ -132,6 +132,15 @@ class ViewerTest(unittest.TestCase):
                 self.assertAlmostEqual(frame[0], 1.71 if rgb else 1.7)
                 self.assertEqual(layout(recording, frame).shape, (720, 1280, 3))
 
+            with Recording(path, left=True) as recording:
+                self.assertEqual(recording.video, 'oak.left_im')
+                self.assertAlmostEqual(next(recording.frames(1.7))[0], 1.7)
+
+    def test_forced_left_skips_rgb_only_log(self):
+        with self.assertRaisesRegex(ValueError, 'no HEVC keyframes in oak.left_im'):
+            with Recording(self.path, left=True):
+                pass
+
     def test_camera_free_log_has_clear_error(self):
         path = Path(self.directory.name) / 'stop.log'
         with LogWriter(filename=str(path)) as log:

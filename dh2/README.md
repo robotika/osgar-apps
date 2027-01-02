@@ -45,7 +45,9 @@ uv run --locked python -m dh2.viewer /data/matty/*dh2-261031_*.log
 
 For each log the viewer prefers `oak.color` and automatically uses the left
 grayscale camera (`oak.left_im`) if RGB has no HEVC keyframes. Day and night
-logs can be mixed in one command. Video appears on the left, stereo depth
+logs can be mixed in one command. Use `--left` to force the grayscale view
+for playback or snapshots. This skips logs without left-camera video.
+Video appears on the left, stereo depth
 on the right and recorded controller status below. The side panel
 also shows commanded speed/steering, bumpers, STOP and the last report time.
 This reads recorded outputs; it does not run or change the controller.

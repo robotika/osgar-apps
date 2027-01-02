@@ -32,7 +32,8 @@ def hevc_units(data):
 class Recording:
     """Index packet locations, not decoded images; seek from HEVC keyframes."""
 
-    def __init__(self, filename):
+    def __init__(self, filename, *, left=False):
+        self.video_channels = ('oak.left_im',) if left else VIDEO_CHANNELS
         self.filename = Path(filename)
         names = lookup_stream_names(str(filename))
         self.channels = {names.index(n) + 1: n for n in CHANNELS if n in names}
@@ -52,7 +53,7 @@ class Recording:
                     continue
                 sec = stamp.total_seconds()
                 self.rows[name].append((sec, index))
-            for name in VIDEO_CHANNELS:
+            for name in self.video_channels:
                 self.parameters.clear()
                 for row, (sec, index) in enumerate(self.rows.get(name, [])):
                     units = hevc_units(deserialize(self.log[index][2]))
@@ -65,8 +66,8 @@ class Recording:
                     self.video = name
                     break
             else:
-                raise ValueError(f'{self.filename}: no HEVC keyframes in oak.color or oak.left_im '
-                                 '(possibly a camera-free STOP run)')
+                sources = ' or '.join(self.video_channels)
+                raise ValueError(f'{self.filename}: no HEVC keyframes in {sources}')
             self.times = {n: [t for t, _ in rows] for n, rows in self.rows.items()}
             self.duration = self.rows[self.video][-1][0]
             return self
@@ -244,6 +245,7 @@ def main():
     parser.add_argument('logs', type=Path, nargs='+', help='Recordings in playback order (shell wildcards supported)')
     parser.add_argument('--start', type=float, default=0, help='Initial log offset in seconds, applied to each log')
     parser.add_argument('--speed', type=float, default=1, help='Initial playback speed (default: 1)')
+    parser.add_argument('--left', action='store_true', help='Use only the left grayscale camera (oak.left_im)')
     parser.add_argument('--pause', action='store_true', help='Start paused')
     parser.add_argument('--near', type=float, default=0.3, help='Near end of depth display scale, meters')
     parser.add_argument('--far', type=float, default=5, help='Far end of depth display scale, meters')
@@ -260,7 +262,7 @@ def main():
         while 0 <= index < len(args.logs):
             print(f'Indexing {args.logs[index]} ...', flush=True)
             try:
-                with Recording(args.logs[index]) as recording:
+                with Recording(args.logs[index], left=args.left) as recording:
                     if args.snapshot:
                         frame = next(recording.frames(args.start), None)
                         if frame is None:
