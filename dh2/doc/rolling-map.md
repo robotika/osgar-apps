@@ -356,3 +356,73 @@ versus 11 px from patch matching. In obstacle sequence 115 both medians
 were 59 px. These are selected regions with overlapping patches and
 approximate rectification. They support a stereo mismatch hypothesis,
 but cannot establish ground truth or the cause of the mismatch.
+
+## M05 forward stopping, 2027-01-02
+
+Run IDs below expand to `m05-matty-go-cam-270102_<ID>.log`. Strict replay
+passed for `mapping`, `pose` and `app` on all 18 recordings. The laser was
+off throughout. Runs through 152357 used no IR flood. Later runs used
+33% flood and recorded both mono cameras alongside RGB. The base config
+now defaults to 33% flood. Use `--left` in the [viewer](../README.md#interactive-recording-viewer)
+to inspect the mono image in low light.
+
+The [optional forward stop](../../matty/README.md#experimental-forward-stop)
+checks each synchronized depth capture. It requires three edge-connected
+cells with repeated support 8–15 cm above estimated ground. The snapshot
+`hits` array covers 8–45 cm. Replay the depth and pose inputs to inspect
+the narrower band. A snapshot alone cannot explain every stop.
+
+### Stationary checks
+
+The clear floor (143901) and the box at 61 cm camera depth (143957)
+produced no alert. The latter was about 54 cm beyond the bumper, outside
+the 37 cm lookahead. With the box at 40 cm camera depth (151149), the
+first positive report arrived at +4.76 s. The final 117 reports
+starting with that one were true. These runs commanded zero speed.
+
+### Approaches
+
+All 13 active runs requested 3 m at 0.15 m/s. Distances below are forward
+odometry at log end. A map stop means the app commanded zero on
+`mapping.front_blocked`. The recordings do not measure final braking distance.
+
+| Run | Distance (m) | Outcome |
+| --- | ---: | --- |
+| 151858, 151952 | 0.84, 0.62 | Indoor map stops |
+| 152054 | 0.98 | Map stop before the crate |
+| 152130, 152208, 152246 | 3.01 each | Completed |
+| 152326 | 0.52 | Early stop on passable uphill grass |
+| 152357 | 0 | Blocked before starting near the garden door |
+| 154510 | 2.51 | Map stop |
+| 154601, 154639 | 3.01 each | Completed |
+| 154712 | 2.10 | Map stop |
+| 154750 | 2.37 | Fence missed by map, front bumper stopped the run |
+
+### Regression cases
+
+**152326 — uphill grass.** At +9.45 s, 12 confirmed cells spanned the
+corridor. Median apparent heights in the first and last supporting frames
+were about 8.7 and 8.9 cm, just above the 8 cm threshold. Both frames used
+the front-section plane because the grade fit was unavailable. Check changes
+to ground estimation against this run and the real low obstacle in 152054.
+
+**152357 — garden door at startup.** The first blockage report at +4.02 s
+was true. Five captures supported three adjacent cells at 31.5 cm camera
+depth and about 12 cm apparent height. All supporting samples came from
+row 396, the last sampled row of the 400-row image. This suggests a stereo
+border artefact. Excluding the bottom eight rows offline removed this alert
+without changing the first alert times or completion outcomes of the other
+seven active runs without flood. The log ends after eight depth frames,
+so the experiment cannot establish what would happen during an approach.
+
+The stationary repeats with flood produced no alerts in the dark room
+(153636) or at the garden door (153736). At the door, valid depth in the
+first eight frames rose from 14% to 49%. Camera placement and ambient light
+were uncontrolled. The contribution of the flood alone remains uncertain.
+
+**154750 — thin metal fence.** The bars are visible in the left image near
++20 s. At the end of the run the corridor contained eight confirmed cells
+in the full height band and none in the low band. The map never reported
+a blockage. The front bumper triggered at +22.092 s and the app commanded
+zero at +22.093 s. Check any use of taller returns against the clear M03
+night drive (172942), where the full band produced repeated false positives.
