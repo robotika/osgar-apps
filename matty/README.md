@@ -27,7 +27,7 @@ uv run --locked python -m osgar.record matty/config/matty-go-cam.json \
 ```
 
 The same run records a passive [rolling map](../dh2/doc/rolling-map.md#live-recording)
-from depth and front poses. The map has no link to the motion controller.
+from depth and front poses. The app ignores `mapping.front_blocked` by default.
 
 For stationary articulation change `app.steering_deg` to 30 or -30.
 Keep `app.dist` nonzero even for steering in place. Zero distance skips the command.
@@ -39,7 +39,7 @@ startup and pause time in the overall recording duration. On a clear path with r
 overrides for a 1 m forward test at 0.15 m/s. The Go motion timeout is
 12 s. For 90 cm in reverse use `app.dist=-0.9 app.max_speed=0.15`.
 Distance is estimated straight-line displacement, even in a turn.
-There is no depth obstacle avoidance.
+The default run has no depth-based stopping.
 
 By default the OAK records H.265 color and left-aligned depth at 10 fps. At 100 Hz,
 five IMU samples span about 40 ms compared with 90 ms for ten. Smaller
@@ -51,6 +51,37 @@ Use the same calibration file as the recording. The pose quality geometry
 identifier includes a digest of its contents.
 
 See the [M04 stationary and driving test results](doc/indoor-yaw.md) for the rear heading discrepancy during articulation.
+
+## Experimental forward stop
+
+M05 uses [camera 1844301091A3BD0800](calibration/m05-oak-calibration.json)
+with `OSGAR_LOGS_PREFIX=m05-`. Verify the horizontal mount. Start with the
+stationary command above. Compare a clear path with a box about 0.6 m
+ahead of the bumper. Inspect `mapping.front_blocked` before driving.
+
+For a supervised straight test on level ground with room to stop, add
+[matty-map-stop.json](config/matty-map-stop.json) after the base config.
+Keep emergency STOP accessible. This command **drives forward**.
+
+```bash
+uv run --locked python -m osgar.record matty/config/matty-go-cam.json matty/config/matty-map-stop.json \
+  --duration 30 --params app.max_speed=0.1 app.dist=1
+```
+
+A positive signal prevents a forward start or ends the drive with a zero
+command. The app waits for the first signal before starting forward.
+Reverse and stationary tests ignore it. Both bumpers and STOP remain active.
+The node evaluates each synchronized capture after five observations with
+points within 1.5 m of the joint. A completely empty near field can leave
+the app waiting until the recording ends.
+
+The test looks for three edge-connected 5 cm cells in a straight corridor
+22–65 cm ahead of the joint and ±18 cm across. Each needs eight sampled
+points 8–15 cm above estimated ground in each of five captures. The wider
+height range remains in the periodic map. A negative signal only means no
+confirmed cluster. Missing depth does not clear stored votes or trigger a
+stop. Slopes can trigger false stops, and the test can miss narrow objects,
+overhangs and drops. It does not predict the swept path during turns.
 
 ## Night recording
 

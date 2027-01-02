@@ -5,7 +5,7 @@ import numpy as np
 from osgar.node import Node
 
 from dh2.depth_projection import Trajectory, projection_geometry
-from dh2.rolling_map import RollingMap
+from dh2.rolling_map import MIN_FRAMES, RollingMap
 from matty.camera import robot_calibration_path
 
 MEMBERS = ('metadata', 'elevation_mm', 'hits', 'last_us')
@@ -26,6 +26,9 @@ class MapNode(Node):
         # Bound retained images even if pose integration stops during a run.
         self.pending = deque(maxlen=10)
         self.latest_us = None
+        self.report_blockage = config.get('report_blockage', False)
+        if self.report_blockage:
+            bus.register('front_blocked')
         bus.register('metadata', 'elevation_mm:gz', 'hits:gz', 'last_us:gz', bundles={'snapshot': MEMBERS})
 
     def on_pose(self, data):
@@ -51,6 +54,8 @@ class MapNode(Node):
             if sample is None:
                 continue
             frame = self.grid.update_depth(t, depth, sample, self.k, self.offset, self.period_us)
+            if self.report_blockage and self.grid.observations >= MIN_FRAMES:
+                self.publish('front_blocked', self.grid.front_blocked(*sample[1:]))
             if frame is None:
                 continue
             metadata = dict(data_time_us=t, segment=frame['segment'], resolution=self.grid.resolution,

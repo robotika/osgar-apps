@@ -45,6 +45,8 @@ class RollingMap:
         self.segment = None
         self.elevation = np.full(shape, np.nan, dtype=np.float32)
         self.hits = np.zeros(shape, dtype=np.uint32)
+        self.low_hits = np.zeros(shape, dtype=np.uint32)
+        self.observations = 0
         self.last = np.full(shape, -1, dtype=np.int64)
         self.capture_us = None
         self.due = 0
@@ -52,7 +54,7 @@ class RollingMap:
     def center(self, segment, position):
         origin = np.floor(np.asarray(position[:2]) / self.resolution).astype(int) - self.size // 2
         shift = self.origin - origin
-        for grid, empty in ((self.elevation, np.nan), (self.hits, 0), (self.last, -1)):
+        for grid, empty in ((self.elevation, np.nan), (self.hits, 0), (self.low_hits, 0), (self.last, -1)):
             if segment != self.segment or np.any(abs(shift) >= self.size):
                 grid.fill(empty)
             elif shift.any():
@@ -62,6 +64,7 @@ class RollingMap:
                         edge = slice(None, delta) if delta > 0 else slice(delta, None)
                         grid.swapaxes(axis, 0)[edge] = empty
         if segment != self.segment:
+            self.observations = 0
             self.capture_us = None
             self.grade = None
         self.segment = segment
@@ -94,10 +97,25 @@ class RollingMap:
         np.minimum.at(low, ids, height)
         seen = np.isfinite(low)
         self.elevation.flat[seen] = low[seen]
-        candidates = ids[(height >= MIN_OBSTACLE_HEIGHT) & (height <= .45)]
+        if len(ids):
+            self.observations += 1
+        above = height >= MIN_OBSTACLE_HEIGHT
+        low_ids = ids[above & (height <= .15)]
+        self.low_hits.flat[np.bincount(low_ids, minlength=self.size**2) >= 8] += 1
+        candidates = ids[above & (height <= .45)]
         supported = np.bincount(candidates, minlength=self.size**2) >= 8
         self.hits.flat[supported] += 1
         self.last.flat[supported] = capture_us
+
+    def front_blocked(self, position, orientation):
+        """Three edge-connected low cells within the straight front corridor."""
+        y, x = np.where(self.low_hits >= MIN_FRAMES)
+        local = local_centres(x, y, self.origin, position, orientation)
+        keep = (local[:, 0] >= .22) & (local[:, 0] <= .65) & (abs(local[:, 1]) <= .18)
+        cells = set(zip(x[keep], y[keep]))
+        # Every connected group of three has a cell with two neighbours.
+        return any(sum(neighbour in cells for neighbour in
+                       ((i-1, j), (i+1, j), (i, j-1), (i, j+1))) >= 2 for i, j in cells)
 
     def update_depth(self, t, depth, sample, k, offset, period, *, follow_tilt=False):
         segment, position, orientation = sample
@@ -122,13 +140,17 @@ class RollingMap:
                     elevation=self.elevation.copy(), hits=self.hits.copy(), last_us=self.last.copy())
 
 
+def local_centres(x, y, origin, position, orientation):
+    xy = (np.column_stack((x, y)) + origin + .5) * RollingMap.resolution
+    yaw = quat.heading(orientation)
+    c, s = np.cos(yaw), np.sin(yaw)
+    return (xy - position[:2]) @ np.array([[c, -s], [s, c]])
+
+
 def bumper_cells(frame):
     """Confirmed cell centres near the front bumper, expressed in front-section XY."""
     y, x = np.where(frame['hits'] >= MIN_FRAMES)
-    xy = (np.column_stack((x, y)) + frame['origin'] + .5) * RollingMap.resolution
-    yaw = quat.heading(frame['orientation'])
-    c, s = np.cos(yaw), np.sin(yaw)
-    local = (xy - frame['position'][:2]) @ np.array([[c, -s], [s, c]])
+    local = local_centres(x, y, frame['origin'], frame['position'], frame['orientation'])
     keep = (abs(local[:, 0] - .28) <= .06) & (abs(local[:, 1]) <= .18)
     ages = (frame['time_us'] - frame['last_us'][y[keep], x[keep]]) / 1e6
     return local[keep], ages

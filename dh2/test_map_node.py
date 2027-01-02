@@ -39,6 +39,17 @@ class MapNodeTest(unittest.TestCase):
         self.assertEqual(first['hits'].max(), 1)
         self.assertEqual(self.bus.publish_bundle.call_args.args[1]['metadata']['data_time_us'], 350_000)
 
+    def test_blockage_published_between_snapshots_after_warmup(self):
+        self.node = MapNode(dict(env={'OSGAR_LOGS_PREFIX': 'm05-'}, report_blockage=True), self.bus)
+        self.geometry = robot_calibration('m05-')['geometry_id']
+        self.assertTrue(self.geometry.startswith('1844301091A3BD0800:'))
+        for i in range(7):
+            self.pose(i * 50000)
+            self.depth(i * 50000, mm=400 if i else 0)
+        self.assertEqual(self.bus.publish_bundle.call_count, 1)
+        self.assertEqual(self.bus.publish.call_count, 2)
+        self.bus.publish.assert_called_with('front_blocked', True)
+
     def test_discontinuity_discards_crossing_frame_and_resets_grid(self):
         self.pose(0)
         self.depth(0)

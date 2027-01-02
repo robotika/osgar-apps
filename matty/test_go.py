@@ -41,6 +41,18 @@ class MattyGoTest(unittest.TestCase):
         self.assertEqual(self.commands(READY, max_speed=0, steering_deg=30),
                          [call('desired_steering', [0, 3000]), STOP])
 
+    def test_optional_forward_map_stop(self):
+        blocked = ('front_blocked', True)
+        clear = ('front_blocked', False)
+        drive = call('desired_steering', [150, 0])
+        self.assertEqual(self.commands(READY, stop_on_map=True), [STOP])
+        self.assertEqual(self.commands([blocked] + READY, stop_on_map=True), [STOP])
+        self.assertEqual(self.commands([clear] + READY + [blocked, ('unexpected', None)], stop_on_map=True),
+                         [drive, STOP])
+        self.assertEqual(self.commands([blocked] + READY), [drive, STOP])
+        self.assertEqual(self.commands([blocked] + READY, dist=-1, stop_on_map=True),
+                         [call('desired_steering', [-150, 0]), STOP])
+
     def test_initial_pause(self):
         pause = CONFIG['modules']['app']['init']['initial_pause']
         self.assertEqual(pause, 2)

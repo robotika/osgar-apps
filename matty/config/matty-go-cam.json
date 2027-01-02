@@ -9,7 +9,7 @@
       },
       "mapping": {
         "driver": "dh2.map_node:MapNode",
-        "init": {"period": 0.5, "estimate_ground": true}
+        "init": {"period": 0.5, "estimate_ground": true, "report_blockage": true}
       },
       "app": {
         "driver": "matty.go:MattyGo",
@@ -60,6 +60,7 @@
       ["oak.orientation_list", "pose.orientation_list"],
       ["pose.pose[pose3d,pose_quality,data_time_us]", "mapping.pose"],
       ["oak.depth_frame[depth,depth_capture_time_us]", "mapping.depth_frame"],
+      ["mapping.front_blocked", "app.front_blocked"],
       ["pose.data_time_us", "app.data_time_us"],
       ["platform.emergency_stop", "app.emergency_stop"],
       ["platform.bumpers_front", "app.bumpers_front"],
