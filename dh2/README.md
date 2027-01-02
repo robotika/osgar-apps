@@ -43,12 +43,16 @@ uv run --locked python -m dh2.viewer /data/matty/m04-dh2-261031_104205.log
 uv run --locked python -m dh2.viewer /data/matty/*dh2-261031_*.log
 ```
 
-The layout follows the highlight video: raw color on the left, a separate stereo
-depth panel on the right, and recorded controller status below. The side panel
+For each log the viewer prefers `oak.color` and automatically uses the left
+grayscale camera (`oak.left_im`) if RGB has no HEVC keyframes. Day and night
+logs can be mixed in one command. Use `--left` to force the grayscale view
+for playback or snapshots. This skips logs without left-camera video.
+Video appears on the left, stereo depth
+on the right and recorded controller status below. The side panel
 also shows commanded speed/steering, bumpers, STOP and the last report time.
 This reads recorded outputs; it does not run or change the controller.
 
-- Space: pause/resume; `.`: advance one decoded color frame and pause.
+- Space: pause/resume; `.`: advance one decoded video frame and pause.
 - Drag the time slider or use A/D (left/right arrows) to seek back/forward 5 s.
 - `+`/`-`: double/halve playback speed (0.125–16x).
 - N/P: next/previous recording; Q/Escape: quit.
@@ -62,11 +66,11 @@ in memory for seeking; no extracted video or persistent cache is required.
 
 Depth uses a fixed 0.3–5 m display scale (override with `--near`/`--far`), with
 black for zero/invalid measurements. The viewer selects the latest depth sample
-recorded at or before the decoded color frame's packet timestamp and displays
+recorded at or before the decoded video frame's packet timestamp and displays
 its age. This is approximate host-log synchronization, not camera exposure-time
 synchronization. Depth is left-camera aligned, **not RGB aligned**; the two views
 must not be compared pixel for pixel. Missing optional telemetry is shown as
-unknown, and color keeps its original aspect ratio.
+unknown, and video keeps its original aspect ratio.
 
 For a headless snapshot (one input log, no GUI required):
 

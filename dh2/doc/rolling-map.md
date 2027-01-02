@@ -241,3 +241,188 @@ This is continuing near-field evidence. For comparison, a horizontal deck
 ambiguous stereo matches, and the openings expose surfaces below the
 deck. The recording cannot confirm individual disparities. Keep this
 run as a stereo reliability test separate from ordinary slope tests.
+
+## Live recording
+
+The [Matty camera test](../../matty/README.md#record-a-matty-test) runs
+`dh2.map_node:MapNode` in parallel with the drive app. Start with the
+zero-propulsion command there. The app ignores the map. This configuration
+uses left-aligned 640 × 400 depth and enables experimental ground estimation.
+Setting `mapping.estimate_ground=False` selects the level plane.
+
+The node uses capture time and waits for an exact or bracketing front pose.
+It keeps 32 poses and at most 10 pending images. It skips stale or duplicate
+captures and never interpolates across pose interruptions. Each new segment
+starts with an empty map. The first synchronized frame and the first frame
+at or after each subsequent interval publish `mapping.snapshot`.
+Set `mapping.period` in seconds (default 0.5). No new synchronized depth
+means no publication. Extra bumper snapshots remain an offline feature.
+
+The bundle holds metadata (capture time in µs, segment, cell resolution in
+metres, lower-left origin in grid cells, interpolated front pose and optional
+grade) and three compressed arrays indexed by row Y and column X.
+`elevation_mm` uses −32768 for unknown cells. `hits` counts supporting frames
+and `last_us` gives the last supporting capture time, or −1 for no evidence.
+
+Check strict replay and render the last logged snapshot with the plotting
+dependencies installed. Set `log` to a new recording containing the node.
+
+```bash
+uv run --locked python -m osgar.replay "$log" --module mapping
+uv run --locked python - "$log" <<'PY'
+import sys
+from osgar.logger import LogReaderEx
+from dh2.map_node import unpack_snapshot
+from dh2.rolling_map import render
+
+last = None
+with LogReaderEx(sys.argv[1], ['mapping.snapshot']) as reader:
+    for _, _, last in reader:
+        pass
+if last is None:
+    raise SystemExit('No synchronized snapshots')
+render('last-map.png', unpack_snapshot(last))
+PY
+```
+
+## M03 night runs, 2027-01-01
+
+Strict replay of mapping passed for all four logs. The map was passive.
+Here a positive means a periodic snapshot with at least one confirmed
+cell in the bumper box. Only the clear drive is a moving negative control.
+
+| Run | Scene | Recorded positives | Offline 8–15 cm band |
+| --- | --- | ---: | ---: |
+| 172423 | Stationary indoors | 0/53 | 0/53 |
+| 172942 | Clear 5 m drive | 61/73 | 0/73 |
+| 172855 | House corner, no bumper signal | 38/47 | 16/47 |
+| 173049 | Low obstacle, front bumper at 18.014 s | 18/29 | 4/29 |
+
+For 172942, trace each confirmed bumper cell back to the captures that
+voted for it, up to its last appearance in the box. Count each cell and
+capture pair once. Across 276 distinct cells and 2,234 votes, the median
+of per-vote median axial depths was 0.685 m. Apparent height above the
+estimated ground was 0.227 m (10th–90th percentiles 0.188–0.395 m).
+Across confirmed cell appearances the median age of the last vote was
+3.50 s. The map carries earlier apparent obstacles into the blind area.
+
+At +8 and +16 s the left image shows a clear path with a strong projected
+dot pattern. Depth shows broken patches at short range near the image
+centre. Repeated stereo mismatches are plausible. The recordings do not
+isolate the effect of the projector. A useful control would repeat the same
+clear route with the flood unchanged and only the projector disabled.
+
+For the offline comparison, replay the same poses and depth, changing
+only the upper bound in RollingMap.observe's candidate mask from .45 to
+.15 m. Apply the mask before counting eight points per cell per capture.
+Keep five captures, the original ground fit and the original snapshot times.
+Narrowing the band can only remove votes. On the clear run, upper bounds
+of 12, 15 and 18 cm all gave zero positives, while 20 cm gave 30/73.
+
+At 15 cm the corner had three confirmed cells at +17.33 s, just before
+the load increased. The low obstacle had seven at +17.84 s, only about
+0.17 s before bumper activation. Both runs also had isolated early hits.
+On the daytime bridge (261231_145611), 33/74 snapshots still had evidence
+with the narrower band, compared with 36/74 originally.
+
+Keep the full height range for review. A separate count of cells with
+low support could help distinguish these cases. A hard upper cutoff can
+hide obstacles with an unseen base. The bumper box measures retained
+evidence too late to establish a safe stopping distance.
+
+### Checking the recorded stereo pairs
+
+All 752 left/right/depth triplets in the three moving runs paired by
+sequence number. The largest capture timestamp spread was 21 µs. The
+mono streams branch off before stereo processing, so rectify the decoded
+images first. H.265 can blur dots and edges. Compression of the saved
+video cannot cause errors in the separately computed onboard depth.
+
+For a spot check, rectify both 640 × 400 grayscale views with OpenCV,
+using M03 EEPROM intrinsics scaled by half, distortion coefficients and
+rectification rotations, with queried left intrinsics as the common output
+matrix. Compare 21 × 21 patches using TM_CCOEFF_NORMED over disparities
+0–95 px and vertical offsets ±2 px. Sample every fourth pixel from each
+region's upper left, keeping logged depths strictly between 350 and 850 mm.
+Count agreement when the best match is within 2 px of round(30100 / depth_mm).
+
+| Run | Sequences | Region [x0,x1) × [y0,y1) | Agreement |
+| --- | --- | --- | ---: |
+| Clear path 172942 | 125–134 | [320,455) × [210,270) | 0/458 |
+| Obstacle 173049 | 115–124 | [220,370) × [310,380) | 2931/3371 |
+
+In sequence 125 the median disparity implied by onboard depth was 46 px,
+versus 11 px from patch matching. In obstacle sequence 115 both medians
+were 59 px. These are selected regions with overlapping patches and
+approximate rectification. They support a stereo mismatch hypothesis,
+but cannot establish ground truth or the cause of the mismatch.
+
+## M05 forward stopping, 2027-01-02
+
+Run IDs below expand to `m05-matty-go-cam-270102_<ID>.log`. Strict replay
+passed for `mapping`, `pose` and `app` on all 18 recordings. The laser was
+off throughout. Runs through 152357 used no IR flood. Later runs used
+33% flood and recorded both mono cameras alongside RGB. The base config
+now defaults to 33% flood. Use `--left` in the [viewer](../README.md#interactive-recording-viewer)
+to inspect the mono image in low light.
+
+The [optional forward stop](../../matty/README.md#experimental-forward-stop)
+checks each synchronized depth capture. It requires three edge-connected
+cells with repeated support 8–15 cm above estimated ground. The snapshot
+`hits` array covers 8–45 cm. Replay the depth and pose inputs to inspect
+the narrower band. A snapshot alone cannot explain every stop.
+
+### Stationary checks
+
+The clear floor (143901) and the box at 61 cm camera depth (143957)
+produced no alert. The latter was about 54 cm beyond the bumper, outside
+the 37 cm lookahead. With the box at 40 cm camera depth (151149), the
+first positive report arrived at +4.76 s. The final 117 reports
+starting with that one were true. These runs commanded zero speed.
+
+### Approaches
+
+All 13 active runs requested 3 m at 0.15 m/s. Distances below are forward
+odometry at log end. A map stop means the app commanded zero on
+`mapping.front_blocked`. The recordings do not measure final braking distance.
+
+| Run | Distance (m) | Outcome |
+| --- | ---: | --- |
+| 151858, 151952 | 0.84, 0.62 | Indoor map stops |
+| 152054 | 0.98 | Map stop before the crate |
+| 152130, 152208, 152246 | 3.01 each | Completed |
+| 152326 | 0.52 | Early stop on passable uphill grass |
+| 152357 | 0 | Blocked before starting near the garden door |
+| 154510 | 2.51 | Map stop |
+| 154601, 154639 | 3.01 each | Completed |
+| 154712 | 2.10 | Map stop |
+| 154750 | 2.37 | Fence missed by map, front bumper stopped the run |
+
+### Regression cases
+
+**152326 — uphill grass.** At +9.45 s, 12 confirmed cells spanned the
+corridor. Median apparent heights in the first and last supporting frames
+were about 8.7 and 8.9 cm, just above the 8 cm threshold. Both frames used
+the front-section plane because the grade fit was unavailable. Check changes
+to ground estimation against this run and the real low obstacle in 152054.
+
+**152357 — garden door at startup.** The first blockage report at +4.02 s
+was true. Five captures supported three adjacent cells at 31.5 cm camera
+depth and about 12 cm apparent height. All supporting samples came from
+row 396, the last sampled row of the 400-row image. This suggests a stereo
+border artefact. Excluding the bottom eight rows offline removed this alert
+without changing the first alert times or completion outcomes of the other
+seven active runs without flood. The log ends after eight depth frames,
+so the experiment cannot establish what would happen during an approach.
+
+The stationary repeats with flood produced no alerts in the dark room
+(153636) or at the garden door (153736). At the door, valid depth in the
+first eight frames rose from 14% to 49%. Camera placement and ambient light
+were uncontrolled. The contribution of the flood alone remains uncertain.
+
+**154750 — thin metal fence.** The bars are visible in the left image near
++20 s. At the end of the run the corridor contained eight confirmed cells
+in the full height band and none in the low band. The map never reported
+a blockage. The front bumper triggered at +22.092 s and the app commanded
+zero at +22.093 s. Check any use of taller returns against the clear M03
+night drive (172942), where the full band produced repeated false positives.

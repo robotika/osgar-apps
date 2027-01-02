@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "robot": {
+    "modules": {
+      "app": {
+        "init": {"stop_on_map": true}
+      }
+    }
+  }
+}

@@ -30,6 +30,26 @@ class RollingMapTest(unittest.TestCase):
         np.testing.assert_allclose(ages, [10])
         self.assertFalse(len(bumper_cells(dict(frame, orientation=quat.identity()))[0]))
 
+    def test_low_support_requires_connected_cells_in_front(self):
+        grid = self.grid
+        position = np.zeros(3)
+        q = quat.identity()
+        points = np.repeat([[.525, y, -.03] for y in (.025, .075, .125)], 8, axis=0)
+        for t in range(5):
+            grid.observe(t, points + [0, 0, .1])
+        self.assertFalse(grid.front_blocked(position, q))
+        for t in range(5, 10):
+            grid.observe(t, points[:-8])
+        self.assertFalse(grid.front_blocked(position, q))
+        for t in range(10, 15):
+            grid.observe(t, points[-8:])
+        self.assertTrue(grid.front_blocked(position, q))
+        self.assertFalse(grid.front_blocked(position, quat.euler_to_quaternion(math.pi / 2, 0, 0)))
+        grid.center(1, [.15, 0])
+        self.assertTrue(grid.front_blocked(np.array([.15, 0, 0]), q))
+        grid.center(2, [.15, 0])
+        self.assertFalse(grid.front_blocked(position, q))
+
     def test_shift_eviction_and_segment_reset(self):
         grid = self.grid
         grid.observe(1, self.points)

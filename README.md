@@ -20,6 +20,19 @@ the OSGAR Git revision as well as Python packages. `pyserial` is included for th
 Matty serial driver. Updating OSGAR deliberately requires
 `uv lock --upgrade-package osgar` followed by `uv sync --locked`.
 
+For OSGAR's lidar viewer, include the optional Pygame dependency when
+syncing or running with uv. A plain `uv sync` removes unselected extras.
+
+```bash
+uv sync --locked --extra lidarview
+uv run --locked --extra lidarview python -m osgar.tools.lidarview --help
+```
+
+This environment is for local development and tests. The Matty repository's
+`odroid/python/pyproject.toml` and `odroid/python/uv.lock` define the shared
+environment on the Odroid H4+ boards. Keep the local DepthAI pin aligned
+with that deployment baseline (currently 3.6.1).
+
 The environment can run offline controller tests without a robot. Camera and
 serial operation still require access to the actual devices. Avoid starting
 `osgar.record` merely to check installation: it opens hardware and can drive

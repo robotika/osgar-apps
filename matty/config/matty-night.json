@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "robot": {
+    "modules": {
+      "oak": {
+        "init": {
+          "is_color": false,
+          "is_stereo_images": true,
+          "laser_projector_current": 0.5
+        }
+      }
+    }
+  }
+}

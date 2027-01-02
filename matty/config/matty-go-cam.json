@@ -7,6 +7,10 @@
         "driver": "matty.pose3d:MattyPose3D",
         "init": {"use_robot_calibration": true}
       },
+      "mapping": {
+        "driver": "dh2.map_node:MapNode",
+        "init": {"period": 0.5, "estimate_ground": true, "report_blockage": true}
+      },
       "app": {
         "driver": "matty.go:MattyGo",
         "init": {"max_speed": 0.15, "dist": 1.0, "steering_deg": 0, "timeout": 12, "initial_pause": 2}
@@ -30,7 +34,7 @@
           "video_encoder": "h265",
           "is_depth": true,
           "laser_projector_current": 0,
-          "flood_light_current": 0,
+          "flood_light_current": 0.33,
           "is_imu_enabled": true,
           "imu_orientation": true,
           "imu_raw_data": true,
@@ -54,6 +58,9 @@
       ["platform.odometry", "pose.odometry"],
       ["platform.rotation", "pose.rotation"],
       ["oak.orientation_list", "pose.orientation_list"],
+      ["pose.pose[pose3d,pose_quality,data_time_us]", "mapping.pose"],
+      ["oak.depth_frame[depth,depth_capture_time_us]", "mapping.depth_frame"],
+      ["mapping.front_blocked", "app.front_blocked"],
       ["pose.data_time_us", "app.data_time_us"],
       ["platform.emergency_stop", "app.emergency_stop"],
       ["platform.bumpers_front", "app.bumpers_front"],

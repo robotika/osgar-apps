@@ -1,4 +1,4 @@
-"""Interactive DH2 log viewer: raw color, separate depth and recorded telemetry."""
+"""Interactive DH2 log viewer: color or left mono video, separate depth and recorded telemetry."""
 
 import argparse
 import os
@@ -15,7 +15,8 @@ import numpy as np
 from osgar.lib.serialize import deserialize
 from osgar.logger import LogIndexedReader, lookup_stream_names
 
-CHANNELS = ('oak.color', 'oak.depth', 'app.status', 'app.desired_steering',
+VIDEO_CHANNELS = ('oak.color', 'oak.left_im')
+CHANNELS = (*VIDEO_CHANNELS, 'oak.depth', 'app.status', 'app.desired_steering',
             'app.defender', 'platform.bumpers_front', 'platform.bumpers_rear', 'platform.emergency_stop')
 START_CODE = re.compile(b'\x00\x00\x00?\x01')
 
@@ -31,7 +32,8 @@ def hevc_units(data):
 class Recording:
     """Index packet locations, not decoded images; seek from HEVC keyframes."""
 
-    def __init__(self, filename):
+    def __init__(self, filename, *, left=False):
+        self.video_channels = ('oak.left_im',) if left else VIDEO_CHANNELS
         self.filename = Path(filename)
         names = lookup_stream_names(str(filename))
         self.channels = {names.index(n) + 1: n for n in CHANNELS if n in names}
@@ -45,23 +47,29 @@ class Recording:
         self.log.__enter__()
         try:
             for index in range(len(self.log)):
-                stamp, channel, raw = self.log[index]
+                stamp, channel, _ = self.log[index]
                 name = self.channels.get(channel)
                 if name is None:
                     continue
                 sec = stamp.total_seconds()
                 self.rows[name].append((sec, index))
-                if name == 'oak.color':
-                    units = hevc_units(deserialize(raw))
+            for name in self.video_channels:
+                self.parameters.clear()
+                for row, (sec, index) in enumerate(self.rows.get(name, [])):
+                    units = hevc_units(deserialize(self.log[index][2]))
                     for kind, unit in units:
                         if kind in (32, 33, 34) and kind not in self.parameters:
                             self.parameters[kind] = unit
                     if any(16 <= kind <= 21 for kind, _ in units):
-                        self.keys.append((sec, len(self.rows[name]) - 1))
+                        self.keys.append((sec, row))
+                if self.keys:
+                    self.video = name
+                    break
+            else:
+                sources = ' or '.join(self.video_channels)
+                raise ValueError(f'{self.filename}: no HEVC keyframes in {sources}')
             self.times = {n: [t for t, _ in rows] for n, rows in self.rows.items()}
-            if not self.keys:
-                raise ValueError(f'{self.filename}: no HEVC color keyframes (possibly a camera-free STOP run)')
-            self.duration = self.rows['oak.color'][-1][0]
+            self.duration = self.rows[self.video][-1][0]
             return self
         except Exception:
             self.log.__exit__(None, None, None)
@@ -86,7 +94,7 @@ class Recording:
         decoder.thread_count = 2
         decoder.decode(av.Packet(b''.join(self.parameters[k] for k in sorted(self.parameters))))
         time_base = Fraction(1, 1_000_000)
-        for sec, index in self.rows['oak.color'][self.keys[key][1]:]:
+        for sec, index in self.rows[self.video][self.keys[key][1]:]:
             packet = av.Packet(deserialize(self.log[index][2]))
             packet.pts = round(sec * 1_000_000)
             packet.time_base = time_base
@@ -121,7 +129,7 @@ def fit(image, width, height):
 
 
 def layout(recording, frame, *, near=0.3, far=5, speed=1, paused=False):
-    sec, color = frame
+    sec, video = frame
     image = np.full((720, 1280, 3), (28, 21, 15), dtype=np.uint8)
 
     def text(x, y, value, scale=0.55, color=(235, 235, 235)):
@@ -130,7 +138,7 @@ def layout(recording, frame, *, near=0.3, far=5, speed=1, paused=False):
     text(20, 33, 'MATTY / DH2', 0.75)
     text(250, 33, recording.filename.name, 0.6)
     text(1000, 33, f'{speed:g}x  {"PAUSED" if paused else "PLAY"}')
-    image[70:610, :960] = fit(color, 960, 540)
+    image[70:610, :960] = fit(video, 960, 540)
     text(975, 92, 'STEREO DEPTH', 0.6)
     stamp, depth = recording.latest('oak.depth', sec)
     if depth is not None:
@@ -140,7 +148,7 @@ def layout(recording, frame, *, near=0.3, far=5, speed=1, paused=False):
         text(975, 210, 'No depth sample')
     text(975, 355, f'Near {near:g} m -> far {far:g} m', 0.48)
     text(975, 380, 'Black: no measurement', 0.48)
-    text(975, 405, 'Left camera; not RGB aligned', 0.43)
+    text(975, 405, 'Video: left mono' if recording.video == 'oak.left_im' else 'Depth not aligned to RGB', 0.43)
     text(975, 440, f'Log +{sec:.2f} s / {recording.duration:.2f} s', 0.47)
     _, steering = recording.latest('app.desired_steering', sec)
     if steering is not None:
@@ -178,7 +186,7 @@ def play(recording, args, index, total):
     frames = recording.frames(args.start)
     current = next(frames, None)
     if current is None:
-        print(f'{recording.filename}: no color at/after {args.start}s; skipping')
+        print(f'{recording.filename}: no {recording.video} frame at/after {args.start}s; skipping')
         return 1
     following = None
     paused, speed = args.pause, args.speed
@@ -237,6 +245,7 @@ def main():
     parser.add_argument('logs', type=Path, nargs='+', help='Recordings in playback order (shell wildcards supported)')
     parser.add_argument('--start', type=float, default=0, help='Initial log offset in seconds, applied to each log')
     parser.add_argument('--speed', type=float, default=1, help='Initial playback speed (default: 1)')
+    parser.add_argument('--left', action='store_true', help='Use only the left grayscale camera (oak.left_im)')
     parser.add_argument('--pause', action='store_true', help='Start paused')
     parser.add_argument('--near', type=float, default=0.3, help='Near end of depth display scale, meters')
     parser.add_argument('--far', type=float, default=5, help='Far end of depth display scale, meters')
@@ -253,11 +262,11 @@ def main():
         while 0 <= index < len(args.logs):
             print(f'Indexing {args.logs[index]} ...', flush=True)
             try:
-                with Recording(args.logs[index]) as recording:
+                with Recording(args.logs[index], left=args.left) as recording:
                     if args.snapshot:
                         frame = next(recording.frames(args.start), None)
                         if frame is None:
-                            parser.error('no color frame at/after requested offset')
+                            parser.error(f'no {recording.video} frame at/after requested offset')
                         image = layout(recording, frame, near=args.near, far=args.far, paused=True)
                         if not cv2.imwrite(str(args.snapshot), image):
                             raise OSError(f'Could not write {args.snapshot}')
