@@ -34,7 +34,7 @@
           "video_encoder": "h265",
           "is_depth": true,
           "laser_projector_current": 0,
-          "flood_light_current": 0,
+          "flood_light_current": 0.33,
           "is_imu_enabled": true,
           "imu_orientation": true,
           "imu_raw_data": true,

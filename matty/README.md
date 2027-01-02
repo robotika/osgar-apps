@@ -41,6 +41,11 @@ overrides for a 1 m forward test at 0.15 m/s. The Go motion timeout is
 Distance is estimated straight-line displacement, even in a turn.
 The default run has no depth-based stopping.
 
+The default uses 33% IR flood with the laser projector off. Use
+`--params oak.flood_light_current=0` to disable the flood. Add
+`oak.is_stereo_images=True` to the parameters to record both grayscale
+cameras alongside RGB.
+
 By default the OAK records H.265 color and left-aligned depth at 10 fps. At 100 Hz,
 five IMU samples span about 40 ms compared with 90 ms for ten. Smaller
 batches reduce waiting for a bracketing attitude without changing the
